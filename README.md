@@ -49,9 +49,10 @@ SmartScreen mungkin menampilkan peringatan "Unknown publisher" — klik
 **More info**, lalu **Run anyway**. WebView2 diunduh otomatis oleh
 installer bila belum ada di Windows.
 
-Di dalam aplikasi ada tombol **Pengaturan → Periksa Update** yang membaca
-rilis terbaru dari repo ini dan menawarkan unduhan bila ada versi baru.
-Tidak ada yang diunduh atau dipasang tanpa klik operator.
+Saat dibuka, Kalam memeriksa rilis terbaru dari repo ini sekali di
+latar belakang dan menampilkan pemberitahuan bila ada versi baru;
+tombol **Pengaturan → Periksa Update** juga tetap ada. Tidak ada
+yang diunduh atau dipasang tanpa klik operator.
 
 > README ini mengikuti cabang `main`. Rilis yang bisa diunduh dapat
 > tertinggal dari fitur terbaru di `main`; [CHANGELOG.md](CHANGELOG.md)
@@ -60,13 +61,12 @@ Tidak ada yang diunduh atau dipasang tanpa klik operator.
 
 ## Status terkini
 
-Rilis terbaru **v0.3.1** (16 Desember 2026), update patch dari
-v0.3.0: perbaikan jalur gagal siaran dan rekaman, **Pasang
-Model** transkrip diperbaiki, tampilan diringankan untuk GPU
-terintegrasi, RTMP Telegram beberapa channel teruji operator,
-dan penghitung data terkirim selama sesi live. Update bisa
-dipasang dari pemeriksa update di dalam aplikasi. Rinciannya
-di bagian **0.3.1** pada [CHANGELOG.md](CHANGELOG.md).
+Rilis terbaru **v0.3.2** (20 Desember 2026), update patch dari
+v0.3.1: pemberitahuan update otomatis saat aplikasi dibuka,
+dan tampilan jauh lebih ringan di GPU terintegrasi. Update
+bisa dipasang dari pemberitahuan atau pemeriksa update di
+dalam aplikasi. Rinciannya di bagian **0.3.2** pada
+[CHANGELOG.md](CHANGELOG.md).
 
 Batas jujurnya: Kalam terbukti jalan di Windows pemelihara,
 teruji lokal ke server tiruan, dan RTMP Telegram sudah diuji

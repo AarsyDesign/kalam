@@ -1326,6 +1326,7 @@
           <p style="font-size:14px;color:var(--muted);line-height:1.6;margin-top:16px">
             Rekaman lokal tetap jalan meski internet putus atau satu tujuan siaran terputus.
           </p>
+          <p id="session-safety" style="font-size:13.5px;color:var(--muted);line-height:1.55;margin-top:8px" hidden></p>
         </div>
         <div class="session-marks-block">
             <div class="tag">[ <b>Penanda Sesi</b> ]</div>
@@ -2104,10 +2105,21 @@
     else if(playerRec){ togglePlayer(); }
     else { start(); }
   });
+  function syncSessionMeta(){
+    if(!invoke || !recording) return;
+    invoke("update_session_meta", {
+      title: titleEl.value || "Kajian",
+      speaker: speakerEl.value || "",
+      chapters: sessionMarks
+    }).catch(function(){});
+  }
+  titleEl.addEventListener("input", syncSessionMeta);
+  speakerEl.addEventListener("input", syncSessionMeta);
   function mark(){
     if(!running){ addLog("Tandai hanya saat sesi berjalan."); toast("Tandai hanya saat sesi berjalan."); return; }
     markCount++;
     var f = fmt((Date.now() - startedAt) / 1000);
+    syncSessionMeta();
     addLog("Penanda bab " + markCount + " pada <b>" + f.main + f.sec + "</b>.");
     var wrap = $("#session-marks");
     if(markCount === 1) wrap.innerHTML = "";
@@ -2409,6 +2421,12 @@
     liveWave.appendChild(wb); liveBars.push(wb);
   }
   var peakHold = -Infinity;
+  var clipCount = 0, clipHoldUntil = 0, clipWasHot = false;
+  function resetClip(){
+    clipCount = 0; clipHoldUntil = 0; clipWasHot = false;
+    var badge = document.getElementById("clip-badge-real");
+    if(badge){ badge.classList.remove("hot"); badge.textContent = "CLIP"; }
+  }
   var lastLit = -1, lastDbText = "", lastBarH = [];
   function onLevel(ev){
     var p = ev && ev.payload ? ev.payload : ev;
@@ -2430,7 +2448,17 @@
       peakHold = db;
       $("#peak-val-real").textContent = "−" + Math.abs(peakHold).toFixed(1).replace(".", ",");
     }
-    $("#clip-badge-real").classList.toggle("hot", !!p.clipping);
+    if(p.clipping && !clipWasHot){
+      clipCount++;
+      clipHoldUntil = Date.now() + 2000;
+      var cb = $("#clip-badge-real");
+      cb.textContent = "CLIP \u00d7" + clipCount;
+      cb.title = "Suara pecah (clipping). Turunkan gain atau jauhkan mic.";
+      if(clipCount === 1) toast("Suara pecah (clipping). Turunkan gain atau jauhkan mic.");
+    }
+    clipWasHot = !!p.clipping;
+    $("#clip-badge-real").classList.toggle("hot",
+      !!p.clipping || Date.now() < clipHoldUntil);
     var amp = Math.pow(10, db / 20);
     waveHist.push(Math.min(54, 5 + amp * 52));
     waveHist.shift();
@@ -3120,10 +3148,52 @@
     paintFilePreview();
     if(wasRecording) refreshRecordings();
   }
+  var micStallWarned = false;
+  function paintSessionSafety(s){
+    var el = $("#session-safety");
+    if(!el) return;
+    var parts = [];
+    if(s && s.mic_stalled){
+      parts.push("Mikrofon tidak mengirim audio. Periksa mic, kabel/receiver, dan perangkat terpilih.");
+    }
+    var rec = s && s.recording;
+    if(rec && rec.disk_free_bytes != null){
+      var freeMb = rec.disk_free_bytes / 1048576;
+      var freeText = freeMb >= 1024
+        ? (freeMb / 1024).toFixed(1).replace(".", ",") + " GB"
+        : Math.round(freeMb) + " MB";
+      var line = "Ruang disk bebas " + freeText;
+      if(rec.disk_estimated_minutes != null){
+        var mins = rec.disk_estimated_minutes;
+        line += ", kira-kira cukup " + (mins >= 120
+          ? (mins / 60).toFixed(1).replace(".", ",") + " jam"
+          : Math.round(mins) + " menit") + " rekaman " + (rec.format || "");
+      }
+      parts.push(line + ".");
+    }
+    if(rec && rec.disk_warning) parts.push(rec.disk_warning);
+    if(clipCount > 0){
+      parts.push("Clipping " + clipCount + " kali sesi ini. Turunkan gain atau jauhkan mic.");
+    }
+    el.textContent = parts.join(" ");
+    el.hidden = !parts.length;
+    el.style.color = (s && s.mic_stalled) || (rec && rec.disk_warning)
+      ? "var(--amber)" : "var(--muted)";
+  }
+  function noteMicStall(s){
+    paintSessionSafety(s);
+    if(s.mic_stalled && !micStallWarned){
+      micStallWarned = true;
+      toast("Mikrofon tidak mengirim audio. Periksa mic dan perangkat terpilih.");
+      addLog("<b>Mikrofon stall:</b> tidak ada audio masuk beberapa detik.");
+    }
+    if(!s.mic_stalled) micStallWarned = false;
+  }
   function pollStatus(){
     if(!invoke) return;
     invoke("engine_status").then(function(s){
       if(!s) return;
+      noteMicStall(s);
       /* field kegagalan rekaman bersifat opsional: backend bisa
          menambahkannya sebagai recording_error di status mesin
          atau error di status rekaman */
@@ -3176,7 +3246,7 @@
       title: titleEl.value || "Kajian",
       speaker: speakerEl.value || ""
     }).then(function(info){
-      recording = info; markCount = 0; sessionMarks = []; peakHold = -Infinity;
+      recording = info; markCount = 0; sessionMarks = []; peakHold = -Infinity; resetClip();
       recStartedAtUi = Date.now(); recMissingPolls = 0; lastError = "";
       recElapsedBase = info.elapsed_seconds || 0; recElapsedAt = Date.now();
       $("#timer").textContent = "00:00"; $("#timer-sec").textContent = ":00";
@@ -3288,6 +3358,9 @@
     } else if(modalMode === "ffmpeg-install"){
       closeModal();
       startFfmpegInstall();
+    } else if(modalMode === "close-app"){
+      closeModal();
+      if(invoke) invoke("confirm_close_app").catch(function(){});
     } else if(modalMode === "update-available"){
       var url = updateDownloadUrl;
       snoozeUpdate();
@@ -4284,6 +4357,13 @@
     openExternal("https://github.com/AarsyDesign/kalam/blob/main/CONTRIBUTING.md");
   });
 
+  setInterval(function(){
+    if(!invoke) return;
+    invoke("engine_status").then(function(s){
+      if(s) noteMicStall(s);
+    }).catch(function(){});
+  }, 2000);
+
   /* status cabang berkala */
   setInterval(function(){
     if(!invoke || !settingsView) return;
@@ -4349,6 +4429,18 @@
       return;
     }
     if(listen) listen("kalam://level", onLevel).catch(function(){});
+    if(listen) listen("kalam://close-requested", function(ev){
+      var p = ev && ev.payload ? ev.payload : {};
+      var parts = [];
+      if(p.recording) parts.push("rekaman lokal berjalan");
+      if(p.broadcasting) parts.push(p.broadcasting + " tujuan siaran aktif");
+      modalMode = "close-app";
+      openModal("Konfirmasi", "Tutup Kalam sekarang?",
+        "Sesi masih berjalan: <b style='color:var(--ink)'>" +
+        esc(parts.join(" dan ") || "sesi aktif") +
+        "</b>. Menutup akan menghentikan siaran dan memfinalisasi rekaman. Tetap tutup?",
+        "Ya, tutup", "Batal, lanjut sesi");
+    }).catch(function(){});
     invoke("app_info").then(function(info){
       applySettings(info);
     }).catch(function(e){ toast("Pengaturan gagal dimuat: " + e); });
@@ -4372,6 +4464,7 @@
         sel.title = sel.options[sel.selectedIndex] ? sel.options[sel.selectedIndex].textContent : "";
         if(recording){ toast("Berhenti merekam dulu sebelum ganti perangkat."); return; }
         peakHold = -Infinity;
+        resetClip();
         startMonitor(sel.value);
       });
       var def = devices.filter(function(d){ return d.is_default; })[0] || devices[0];
@@ -5028,7 +5121,20 @@
 "dari":"من",
 "Membaca rekaman…":"جارٍ قراءة التسجيل…",
 "Mentranskrip bahasa Indonesia":"جارٍ تفريغ اللغة الإندونيسية",
-"Catatan kajian akan tampil di sini dan bisa diedit.":"ستظهر ملاحظات الدرس هنا ويمكن تحريرها."
+"Catatan kajian akan tampil di sini dan bisa diedit.":"ستظهر ملاحظات الدرس هنا ويمكن تحريرها.",
+    "Tutup Kalam sekarang?":"إغلاق كلام الآن؟",
+    "Sesi masih berjalan:":"الجلسة ما تزال جارية:",
+    "rekaman lokal berjalan":"التسجيل المحلي جارٍ",
+    "tujuan siaran aktif":"وجهات بثّ نشطة",
+    "Menutup akan menghentikan siaran dan memfinalisasi rekaman. Tetap tutup?":"سيوقف الإغلاق البثّ ويُنهي التسجيل. هل تُغلق رغم ذلك؟",
+    "Ya, tutup":"نعم، أغلق",
+    "Batal, lanjut sesi":"إلغاء، تابع الجلسة",
+    "Mikrofon tidak mengirim audio. Periksa mic dan perangkat terpilih.":"الميكروفون لا يرسل صوتًا. تحقّق من الميكروفون والجهاز المختار.",
+    "Mikrofon tidak mengirim audio. Periksa mic, kabel/receiver, dan perangkat terpilih.":"الميكروفون لا يرسل صوتًا. تحقّق من الميكروفون والكابل/المستقبِل والجهاز المختار.",
+    "Suara pecah (clipping). Turunkan gain atau jauhkan mic.":"الصوت يتقطّع (clipping). اخفض الكسب أو أبعد الميكروفون.",
+    "Ruang disk bebas":"مساحة القرص الحرّة",
+    "kira-kira cukup":"تكفي تقريبًا",
+    "kali sesi ini. Turunkan gain atau jauhkan mic.":"مرّة في هذه الجلسة. اخفض الكسب أو أبعد الميكروفون."
 
   };
   var lang = "id";

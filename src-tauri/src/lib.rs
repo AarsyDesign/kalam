@@ -17,7 +17,7 @@ use app_core::broadcast::{
     AudioHub, BranchRuntime, BroadcastManager, Destination, FfmpegInstallResult, FfmpegStatus,
     Protocol, UpdateCheck,
 };
-use app_core::editor::{EditRequest, EditResult, EditorInfo, RecordingMeta};
+use app_core::editor::{ChapterMark, EditRequest, EditResult, EditorInfo, RecordingMeta};
 use app_core::transcript::{
     download_transcript_pack, export_note_txt, load_note, remove_transcript_pack, save_note,
     transcribe_recording, transcript_status, NoteView, TranscriptResult, TranscriptStatus,
@@ -31,10 +31,68 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 
+/// Pencegah sleep Windows selama rekam/siaran berjalan.
+/// `SetThreadExecutionState` berlaku per thread, jadi satu
+/// thread khusus memegang keadaan bangun selama sesi aktif
+/// dan melepasnya saat sesi selesai. Di luar Windows tidak
+/// melakukan apa-apa selain mencatat keadaan.
+struct SleepGuard {
+    tx: std::sync::mpsc::Sender<bool>,
+    active: std::sync::atomic::AtomicBool,
+}
+
+impl SleepGuard {
+    fn new() -> Self {
+        let (tx, rx) = std::sync::mpsc::channel::<bool>();
+        std::thread::spawn(move || {
+            #[cfg(windows)]
+            {
+                const ES_CONTINUOUS: u32 = 0x8000_0000;
+                const ES_SYSTEM_REQUIRED: u32 = 0x0000_0001;
+                const ES_AWAYMODE_REQUIRED: u32 = 0x0000_0040;
+                extern "system" {
+                    fn SetThreadExecutionState(es_flags: u32) -> u32;
+                }
+                while let Ok(on) = rx.recv() {
+                    let flags = if on {
+                        ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_AWAYMODE_REQUIRED
+                    } else {
+                        ES_CONTINUOUS
+                    };
+                    unsafe {
+                        SetThreadExecutionState(flags);
+                    }
+                }
+                unsafe {
+                    SetThreadExecutionState(ES_CONTINUOUS);
+                }
+            }
+            #[cfg(not(windows))]
+            {
+                while rx.recv().is_ok() {}
+            }
+        });
+        Self {
+            tx,
+            active: std::sync::atomic::AtomicBool::new(false),
+        }
+    }
+
+    fn set(&self, on: bool) {
+        use std::sync::atomic::Ordering;
+        if self.active.swap(on, Ordering::SeqCst) != on {
+            let _ = self.tx.send(on);
+        }
+    }
+}
+
 struct AppState {
     engine: Mutex<Option<Engine>>,
     hub: AudioHub,
     broadcast: BroadcastManager,
+    sleep_guard: SleepGuard,
+    /// Operator sudah mengonfirmasi tutup saat sesi berjalan.
+    allow_close: std::sync::atomic::AtomicBool,
     ffmpeg_installing: std::sync::atomic::AtomicBool,
     transcript_cancel: std::sync::Arc<std::sync::atomic::AtomicBool>,
     transcript_busy: std::sync::atomic::AtomicBool,
@@ -47,6 +105,8 @@ impl Default for AppState {
             engine: Mutex::new(None),
             broadcast: BroadcastManager::open_default(hub.clone()),
             hub,
+            sleep_guard: SleepGuard::new(),
+            allow_close: std::sync::atomic::AtomicBool::new(false),
             ffmpeg_installing: std::sync::atomic::AtomicBool::new(false),
             transcript_cancel: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
             transcript_busy: std::sync::atomic::AtomicBool::new(false),
@@ -122,6 +182,33 @@ fn settings_view(state: &AppState) -> SettingsView {
     }
 }
 
+/// Keadaan sesi untuk pencegah sleep dan konfirmasi tutup:
+/// (rekaman berjalan, jumlah tujuan siaran aktif).
+fn session_activity(state: &AppState) -> (bool, usize) {
+    let recording = state
+        .engine
+        .lock()
+        .ok()
+        .and_then(|guard| guard.as_ref().map(|e| e.status().recording.is_some()))
+        .unwrap_or(false);
+    let broadcasting = state
+        .broadcast
+        .statuses()
+        .iter()
+        .filter(|st| matches!(st.state.as_str(), "live" | "connecting" | "reconnecting"))
+        .count();
+    (recording, broadcasting)
+}
+
+/// Samakan pencegah sleep dengan keadaan sesi sebenarnya.
+/// Dipanggil dari perintah mulai/berhenti dan polling status,
+/// jadi sesi yang berakhir sendiri (galat, disk kritis) juga
+/// melepas pencegah sleep.
+fn refresh_sleep_guard(state: &AppState) {
+    let (recording, broadcasting) = session_activity(state);
+    state.sleep_guard.set(recording || broadcasting > 0);
+}
+
 #[tauri::command]
 fn app_info(state: State<'_, AppState>) -> SettingsView {
     settings_view(&state)
@@ -193,6 +280,7 @@ fn stop_monitor(state: State<'_, AppState>) -> Result<(), String> {
 
 #[tauri::command]
 fn engine_status(state: State<'_, AppState>) -> EngineStatus {
+    refresh_sleep_guard(&state);
     match state.engine.lock() {
         Ok(guard) => match guard.as_ref() {
             Some(engine) => engine.status(),
@@ -771,7 +859,47 @@ fn set_now_playing(state: State<'_, AppState>, title: Option<String>) {
 
 #[tauri::command]
 fn broadcast_status(state: State<'_, AppState>) -> Vec<BranchRuntime> {
+    refresh_sleep_guard(&state);
     state.broadcast.statuses()
+}
+
+/// Sinkronkan judul, pemateri, dan penanda bab ke penanda sesi
+/// rekaman yang sedang berjalan (pemulihan crash phase 1).
+#[tauri::command]
+fn update_session_meta(
+    state: State<'_, AppState>,
+    title: String,
+    speaker: String,
+    chapters: Vec<ChapterMark>,
+) {
+    if let Ok(guard) = state.engine.lock() {
+        if let Some(engine) = guard.as_ref() {
+            engine.update_session_meta(&title, &speaker, chapters);
+        }
+    }
+}
+
+/// Operator mengonfirmasi tutup walau sesi berjalan: hentikan
+/// siaran, finalisasi rekaman lewat penghentian mesin, lalu
+/// tutup jendela. Tanpa konfirmasi ini, CloseRequested dicegah
+/// dan UI menampilkan modal konfirmasi.
+#[tauri::command]
+fn confirm_close_app(app: AppHandle, state: State<'_, AppState>) {
+    state
+        .allow_close
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    state.broadcast.stop_all();
+    if let Ok(mut guard) = state.engine.lock() {
+        if let Some(engine) = guard.take() {
+            engine.stop();
+        }
+    }
+    state.sleep_guard.set(false);
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.close();
+    } else {
+        app.exit(0);
+    }
 }
 
 #[tauri::command]
@@ -1061,6 +1189,8 @@ pub fn run() {
             stop_destination,
             start_enabled_destinations,
             broadcast_status,
+            update_session_meta,
+            confirm_close_app,
             set_now_playing,
             save_poster_image,
             poster_preview_image,
@@ -1077,8 +1207,25 @@ pub fn run() {
             open_external_url
         ])
         .on_window_event(|window, event| {
-            if let tauri::WindowEvent::CloseRequested { .. } = event {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 if let Some(state) = window.app_handle().try_state::<AppState>() {
+                    let (recording, broadcasting) = session_activity(&state);
+                    let allowed = state.allow_close.load(std::sync::atomic::Ordering::SeqCst);
+                    if (recording || broadcasting > 0) && !allowed {
+                        // Sesi berjalan: jangan putus diam-diam.
+                        // UI menampilkan modal konfirmasi; pilihan
+                        // tetap tutup masuk lewat confirm_close_app.
+                        api.prevent_close();
+                        let _ = window.emit(
+                            "kalam://close-requested",
+                            serde_json::json!({
+                                "recording": recording,
+                                "broadcasting": broadcasting,
+                            }),
+                        );
+                        return;
+                    }
+                    state.sleep_guard.set(false);
                     state.broadcast.stop_all();
                     if let Ok(mut guard) = state.engine.lock() {
                         if let Some(engine) = guard.take() {

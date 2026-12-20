@@ -13,6 +13,45 @@ tanggalnya, dan catatan rilis GitHub diambil dari bagian tersebut.
 
 ## [Belum Dirilis]
 
+Kalam v0.3.3 (phase 1 optimasi, belum dirilis publik): keandalan
+sesi live. Laptop tidak tidur di tengah kajian, menutup aplikasi
+saat sesi berjalan meminta konfirmasi, penanda bab tersimpan
+selama rekaman, dan peringatan disk, mikrofon, serta clipping
+menetap di layar. Rencana phase lengkap di
+`docs/PLAN_PHASE_OPTIMASI.md`.
+
+### Ditambahkan
+
+- Pencegah sleep Windows selama rekaman atau siaran berjalan:
+  sistem tetap bangun sampai sesi selesai, lalu dilepas otomatis.
+- Konfirmasi sebelum menutup aplikasi saat rekaman atau siaran
+  berjalan. Menutup tidak lagi memutus sesi tanpa bertanya; bila
+  operator memilih tetap tutup, siaran dihentikan dan rekaman
+  difinalisasi rapi. Bahasa Indonesia dan Arab.
+- Penanda bab, judul, dan pemateri tersimpan ke penanda sesi
+  pendamping selama rekaman berjalan, bukan hanya saat berhenti,
+  melengkapi header WAV berkala, M4A terfragmentasi, dan penanda
+  sesi atomik yang sudah ada. Crash di tengah kajian tidak lagi
+  menghilangkan penanda.
+- Baris keselamatan sesi di halaman Live: ruang disk bebas dan
+  perkiraan sisa menit/jam rekaman untuk format terpilih,
+  menetap di layar selama rekaman, melengkapi pemeriksaan disk
+  sebelum dan selama rekaman yang sudah ada.
+- Deteksi mikrofon stall: bila tidak ada audio masuk beberapa
+  detik (mic dicabut, berganti perangkat, driver diam) tanpa
+  galat stream, operator diperingatkan jelas; rekaman yang stall
+  lebih dari 8 detik dihentikan jujur agar tidak terlihat jalan
+  padahal kosong. Melengkapi deteksi galat stream yang sudah ada.
+- Indikator clipping menetap: badge CLIP bertahan sesudah puncak,
+  hitungan clipping sesi tampil di meter dan baris keselamatan,
+  dengan petunjuk menurunkan gain atau menjauhkan mic.
+
+### Diperbaiki
+
+- Poster bawaan RTMP mengikuti gambar latar WebP v0.3.2; rujukan
+  berkas `.jpg` lama yang sudah tidak ada membuat crate gagal
+  dibangun dari salinan lokal bersih.
+
 ## [0.3.2] - 2026-12-20
 
 Kalam v0.3.2 (update patch): pemberitahuan update otomatis saat aplikasi dibuka, dan tampilan jauh lebih ringan di GPU terintegrasi. Update bisa dipasang dari pemberitahuan atau pemeriksa update di dalam aplikasi.

@@ -2624,11 +2624,11 @@ fn resolve_poster(dest: &Destination) -> Result<PathBuf, SessionError> {
     let dir = data_dir().join("poster");
     fs::create_dir_all(&dir)
         .map_err(|e| SessionError::Fatal(format!("folder poster tidak bisa dibuat: {e}")))?;
-    let path = dir.join("poster-bawaan-kalam.jpg");
+    let path = dir.join("poster-bawaan-kalam.webp");
     if !path.is_file() {
         fs::write(
             &path,
-            include_bytes!("../../../app/backgrounds/live-forest-mist.jpg"),
+            include_bytes!("../../../app/backgrounds/live-forest-mist.webp"),
         )
         .map_err(|e| SessionError::Fatal(format!("poster bawaan gagal ditulis: {e}")))?;
     }

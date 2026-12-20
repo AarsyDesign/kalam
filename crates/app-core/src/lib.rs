@@ -129,6 +129,9 @@ pub struct RecordingStatus {
     pub disk_free_bytes: Option<u64>,
     /// Peringatan ruang disk menipis untuk format ini, bila ada.
     pub disk_warning: Option<String>,
+    /// Perkiraan sisa menit rekaman dari ruang bebas terakhir
+    /// untuk format ini. None bila ruang bebas tidak diketahui.
+    pub disk_estimated_minutes: Option<f64>,
     /// Peringatan lain yang tidak boleh ditelan selama rekaman
     /// berjalan (potongan audio hilang, penanda sesi gagal
     /// disimpan). UI wajib menampilkannya.
@@ -170,6 +173,13 @@ pub struct EngineStatus {
     pub disk_free_bytes: Option<u64>,
     /// Peringatan ruang disk menipis, bila ada.
     pub disk_warning: Option<String>,
+    /// Mic tidak mengirim potongan audio beberapa detik
+    /// (dicabut, berganti perangkat, driver diam) padahal
+    /// stream tidak melaporkan galat. UI wajib memperingatkan;
+    /// rekaman yang stall berlanjut dihentikan jujur.
+    pub mic_stalled: bool,
+    /// Detik sejak potongan audio terakhir tiba.
+    pub mic_silent_seconds: f64,
 }
 
 impl Default for EngineStatus {
@@ -186,6 +196,8 @@ impl Default for EngineStatus {
             recording_error: None,
             disk_free_bytes: None,
             disk_warning: None,
+            mic_stalled: false,
+            mic_silent_seconds: 0.0,
         }
     }
 }
@@ -209,6 +221,14 @@ enum Command {
         reply: Sender<Result<RecordingSummary, String>>,
     },
     SetGainDb(f32),
+    /// Judul, pemateri, dan penanda bab terbaru dari UI selama
+    /// rekaman berjalan; disimpan ke penanda sesi pendamping
+    /// agar crash tidak menghilangkan penanda.
+    UpdateSessionMeta {
+        title: String,
+        speaker: String,
+        chapters: Vec<editor::ChapterMark>,
+    },
     Stop,
 }
 
@@ -305,6 +325,22 @@ impl Engine {
             .map_err(|_| "mesin audio sudah berhenti".to_string())?;
         rx.recv_timeout(Duration::from_secs(10))
             .map_err(|_| "mesin audio tidak menjawab perintah rekam".to_string())?
+    }
+
+    /// Sinkronkan judul, pemateri, dan penanda bab ke rekaman
+    /// yang sedang berjalan. Tanpa rekaman berjalan, perintah
+    /// ini tidak melakukan apa-apa.
+    pub fn update_session_meta(
+        &self,
+        title: &str,
+        speaker: &str,
+        chapters: Vec<editor::ChapterMark>,
+    ) {
+        let _ = self.cmd.send(Command::UpdateSessionMeta {
+            title: title.to_string(),
+            speaker: speaker.to_string(),
+            chapters,
+        });
     }
 
     pub fn stop_recording(&self) -> Result<RecordingSummary, String> {
@@ -824,6 +860,9 @@ struct ActiveRecording {
     disk_warning: Option<String>,
     /// Gagal simpan penanda sesi terakhir, bila ada.
     meta_warning: Option<String>,
+    /// Penanda bab sesi ini dari UI, disimpan berkala ke
+    /// penanda pendamping.
+    chapters: Vec<editor::ChapterMark>,
     last_disk_check: Instant,
     last_meta_sync: Instant,
 }
@@ -860,6 +899,14 @@ impl ActiveRecording {
             format: self.format.label().to_string(),
             disk_free_bytes: self.disk_free_bytes,
             disk_warning: self.disk_warning.clone(),
+            disk_estimated_minutes: self.disk_free_bytes.map(|free| {
+                free as f64
+                    / self
+                        .format
+                        .approx_bytes_per_hour(self.sample_rate, self.channels)
+                        .max(1) as f64
+                    * 60.0
+            }),
             warning: if warnings.is_empty() {
                 None
             } else {
@@ -958,6 +1005,12 @@ fn run_engine<F>(
     let mut last_level_emit = Instant::now();
     let mut last_status_sync = Instant::now();
     let mut stream_error_reported = false;
+    // Deteksi mic stall: potongan audio terakhir tiba kapan.
+    // Hening (suara kosong) tetap mengirim potongan; tidak ada
+    // potongan sama sekali berarti perangkat/driver berhenti.
+    let engine_started = Instant::now();
+    let mut last_chunk_at = Instant::now();
+    let mut mic_stall_reported = false;
 
     'outer: loop {
         // Perintah operator didahulukan, tidak memblokir capture.
@@ -1011,6 +1064,23 @@ fn run_engine<F>(
                         stop_active_recording(&mut recording, &status, capture.dropped_chunks());
                     let _ = reply.send(result);
                 }
+                Ok(Command::UpdateSessionMeta {
+                    title,
+                    speaker,
+                    chapters,
+                }) => {
+                    if let Some(rec) = recording.as_mut() {
+                        if !title.trim().is_empty() {
+                            rec.title = title;
+                        }
+                        rec.speaker = speaker;
+                        rec.chapters = chapters;
+                        rec.last_meta_sync = Instant::now();
+                        rec.meta_warning = write_session_meta(rec)
+                            .err()
+                            .map(|e| format!("penanda sesi gagal disimpan: {e}"));
+                    }
+                }
                 Ok(Command::SetGainDb(db)) => {
                     gain_db = db;
                     if let Ok(mut s) = status.lock() {
@@ -1024,6 +1094,17 @@ fn run_engine<F>(
 
         match capture.receiver.recv_timeout(Duration::from_millis(50)) {
             Ok(chunk) => {
+                last_chunk_at = Instant::now();
+                if mic_stall_reported {
+                    mic_stall_reported = false;
+                    if let Ok(mut s) = status.lock() {
+                        s.mic_stalled = false;
+                        s.mic_silent_seconds = 0.0;
+                        if s.recording.is_none() {
+                            s.error = None;
+                        }
+                    }
+                }
                 let gain = 10f32.powf(gain_db / 20.0);
                 let scaled: Vec<f32> = if (gain - 1.0).abs() < f32::EPSILON {
                     chunk
@@ -1080,6 +1161,34 @@ fn run_engine<F>(
         }
 
         if last_status_sync.elapsed() >= Duration::from_millis(250) {
+            // Mic stall tanpa galat stream: tidak ada potongan
+            // audio >3 detik (masa tenggang awal 3 detik).
+            // Peringatan tampil; rekaman dihentikan jujur pada
+            // >8 detik agar tidak terlihat jalan padahal kosong.
+            let silent = last_chunk_at.elapsed().as_secs_f64();
+            let stalled = engine_started.elapsed() >= Duration::from_secs(3) && silent >= 3.0;
+            if stalled && !mic_stall_reported {
+                mic_stall_reported = true;
+                if let Ok(mut s) = status.lock() {
+                    s.mic_stalled = true;
+                    s.error = Some(
+                        "Mikrofon tidak mengirim audio beberapa detik. Periksa mic, kabel/receiver, dan perangkat terpilih."
+                            .to_string(),
+                    );
+                }
+            }
+            if let Ok(mut s) = status.lock() {
+                s.mic_silent_seconds = if stalled { silent } else { 0.0 };
+                s.mic_stalled = stalled;
+            }
+            if stalled && silent >= 8.0 && recording.is_some() {
+                fail_active_recording(
+                    &mut recording,
+                    &status,
+                    capture.dropped_chunks(),
+                    "Mikrofon berhenti mengirim audio lebih dari 8 detik (dicabut atau berganti perangkat?); rekaman dihentikan agar tidak kosong diam-diam.".to_string(),
+                );
+            }
             // Galat stream perangkat: bisa berhenti mengirim
             // sampel tanpa menutup kanal, jadi diperiksa berkala.
             if !stream_error_reported {
@@ -1261,6 +1370,7 @@ fn start_recording_file(
         disk_free_bytes: disk_free,
         disk_warning,
         meta_warning: None,
+        chapters: Vec::new(),
         last_disk_check: Instant::now(),
         last_meta_sync: Instant::now(),
     };
@@ -1285,6 +1395,9 @@ fn write_session_meta(rec: &ActiveRecording) -> Result<(), String> {
     meta.speaker = rec.speaker.clone();
     meta.date = rec.date.clone();
     meta.duration_seconds = rec.writer.duration_seconds(rec.sample_rate);
+    if !rec.chapters.is_empty() {
+        meta.chapters = rec.chapters.clone();
+    }
     editor::write_meta(&rec.path, &meta)
 }
 
@@ -2401,6 +2514,50 @@ mod tests {
         let meta = editor::read_meta(&dir.join(&summary.file_name));
         assert!((meta.duration_seconds - 1.0).abs() < 0.01);
         assert_eq!(meta.chapters.len(), 1);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn penanda_bab_sesi_tersimpan_selama_rekaman_berjalan() {
+        // Crash di tengah kajian tidak boleh menghilangkan
+        // penanda bab: penanda dari UI masuk penanda pendamping
+        // saat itu juga, bukan menunggu tombol Berhenti.
+        let dir = temp_dir("penanda-bab-sesi");
+        let mut rec = start_recording_file(
+            &dir,
+            false,
+            RecordingFormat::Wav,
+            None,
+            "Kajian Bab",
+            "Ust. Contoh",
+            48000,
+            1,
+        )
+        .unwrap();
+        rec.writer.write_f32(&vec![0.1f32; 48000 * 2]).unwrap();
+        rec.title = "Kajian Bab Diperbarui".to_string();
+        rec.chapters = vec![
+            editor::ChapterMark {
+                seconds: 0.5,
+                label: "Bab 1".to_string(),
+            },
+            editor::ChapterMark {
+                seconds: 1.5,
+                label: "Bab 2".to_string(),
+            },
+        ];
+        write_session_meta(&rec).unwrap();
+        let meta = editor::read_meta(&rec.path);
+        assert_eq!(meta.title, "Kajian Bab Diperbarui");
+        assert_eq!(meta.chapters.len(), 2);
+        assert_eq!(meta.chapters[1].label, "Bab 2");
+        assert!((meta.duration_seconds - 2.0).abs() < 0.01);
+        // Estimasi sisa disk tampil dari ruang bebas terakhir.
+        let status = rec.status(0);
+        if status.disk_free_bytes.is_some() {
+            assert!(status.disk_estimated_minutes.unwrap_or(0.0) > 0.0);
+        }
+        let _ = finalize_recording(rec, 0).unwrap();
         let _ = fs::remove_dir_all(&dir);
     }
 

@@ -46,6 +46,7 @@
   .bg-transkrip{background-image:url("backgrounds/rekaman-foggy-hills.webp")}
   .bg-terjadwal{background-image:url("backgrounds/terjadwal-tropical-valley.webp")}
   .bg-pengaturan{background-image:url("backgrounds/pengaturan-mist-forest.webp")}
+  .bg-panduan{background-image:url("backgrounds/pengaturan-mist-forest.webp")}
 
   /* ---------- panel kaca ---------- */
   /* Tanpa backdrop-filter: blur latar panel seluas hampir seluruh
@@ -1158,6 +1159,46 @@
   .tr-bar{height:9px;border-radius:99px;background:rgba(238,246,238,.10);overflow:hidden}
   .tr-bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#9dbf6e,var(--lime));border-radius:99px;transition:width .25s}
   .tr-actions{display:flex;gap:9px;flex-wrap:wrap;align-items:center}
+  /* ---------- phase 2: checklist, panduan, profil ---------- */
+  #page-live{overflow-y:auto;padding-inline-end:8px}
+  #page-live>*{flex:none}
+  #page-live .session{overflow:visible;grid-template-rows:auto auto}
+  #page-panduan .guide-grid{min-height:0;flex:1}
+  .ready-card{padding:12px 16px;flex:none}
+  .ready-head{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+  .ready-summary{font-size:14.5px;font-weight:700}
+  .ready-summary.ok{color:var(--lime)}
+  .ready-summary.warn{color:var(--amber)}
+  .ready-summary.fail{color:var(--red)}
+  .ready-grid{display:grid;grid-template-columns:repeat(5,1fr);gap:10px;margin-top:10px}
+  @media (max-width:1280px){.ready-grid{grid-template-columns:repeat(3,1fr)}}
+  .ready-item{border:1px solid rgba(238,246,238,.10);border-radius:12px;padding:10px 12px;background:rgba(8,13,10,.30);min-width:0}
+  .ready-item .r-head{display:flex;align-items:center;gap:8px;font-weight:750;font-size:14px}
+  .ready-item .r-dot{width:10px;height:10px;border-radius:50%;flex:none;background:var(--faint)}
+  .ready-item.ok .r-dot{background:var(--lime)}
+  .ready-item.warn .r-dot{background:var(--amber)}
+  .ready-item.fail .r-dot{background:var(--red)}
+  .ready-item p{font-size:13px;color:var(--muted);line-height:1.55;margin-top:6px}
+  .ready-item .r-value{display:block;font-size:12.5px;color:var(--ink);margin-top:5px;word-break:break-word}
+  .ready-item .r-fix{color:var(--amber)}
+  .loudness-note{font-size:13.5px;color:var(--muted);line-height:1.55;margin-top:8px}
+  .loudness-note b{color:var(--ink)}
+  .dest-test-result{font-size:13.5px;line-height:1.6;margin-top:10px;padding:10px 12px;border-radius:10px;border:1px solid rgba(238,246,238,.12);background:rgba(8,13,10,.30)}
+  .dest-test-result.ok{border-color:rgba(181,217,126,.45)}
+  .dest-test-result.failed{border-color:rgba(224,85,72,.55)}
+  .dest-test-result.unknown{border-color:rgba(226,168,92,.5)}
+  .guide-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px;overflow-y:auto;padding-bottom:6px}
+  @media (max-width:1280px){.guide-grid{grid-template-columns:1fr}}
+  .guide-card{padding:18px 20px}
+  .guide-card h3{font-size:17px;margin:8px 0 10px}
+  .guide-card ol,.guide-card ul{margin-inline-start:20px;display:grid;gap:8px;font-size:14.5px;color:var(--muted);line-height:1.6}
+  .guide-card b{color:var(--ink)}
+  .guide-wide{grid-column:1/-1}
+  .profile-text{width:100%;min-height:110px;margin-top:10px;border-radius:12px;padding:12px;
+    background:rgba(8,13,10,.55);border:1px solid rgba(238,246,238,.14);color:var(--ink);
+    font-family:var(--mono);font-size:12px;line-height:1.55;resize:vertical}
+  .profile-note{font-size:13.5px;color:var(--muted);line-height:1.6;margin-top:8px}
+  .profile-note.warn{color:var(--amber)}
 </style>
 </head>
 <body>
@@ -1167,6 +1208,7 @@
 <div class="bg bg-transkrip" data-bg="transkrip"></div>
 <div class="bg bg-terjadwal" data-bg="terjadwal"></div>
 <div class="bg bg-pengaturan" data-bg="pengaturan"></div>
+<div class="bg bg-panduan" data-bg="panduan"></div>
 
 <div class="fog" aria-hidden="true"></div>
 <div class="app">
@@ -1201,6 +1243,10 @@
         
         Terjadwal <span class="nav-badge" id="badge-terjadwal" style="background:rgba(238,246,238,.16);color:var(--ink);display:none">0</span>
       </button>
+      <button class="nav-item" data-page="panduan" data-tip="Panduan Operator" aria-label="Panduan Operator">
+        <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
+        Panduan
+      </button>
     </nav>
     <div class="side-status">
       <div class="tag"><b>Status</b></div>
@@ -1229,6 +1275,24 @@
         </div>
         <div class="head-actions">
           <span class="clip" id="live-badge" style="padding:6px 12px">STANDBY</span>
+        </div>
+      </div>
+
+      <div class="ready-card glass" id="ready-card">
+        <div class="ready-head">
+          <div class="tag">[ <b>Checklist Kesiapan</b> ]</div>
+          <span class="ready-summary" id="ready-summary">Belum diperiksa.</span>
+          <span style="margin-inline-start:auto;display:flex;gap:8px;flex-wrap:wrap">
+            <button class="btn lime" id="btn-readiness">Periksa Kesiapan</button>
+            <button class="btn" data-goto="panduan">Panduan Operator</button>
+          </span>
+        </div>
+        <div class="ready-grid" id="ready-grid">
+          <div class="ready-item"><div class="r-head"><span class="r-dot"></span>Mikrofon</div><p>Menunggu pemeriksaan nyata.</p></div>
+          <div class="ready-item"><div class="r-head"><span class="r-dot"></span>FFmpeg</div><p>Menunggu pemeriksaan nyata.</p></div>
+          <div class="ready-item"><div class="r-head"><span class="r-dot"></span>Tujuan Siaran</div><p>Menunggu pemeriksaan nyata.</p></div>
+          <div class="ready-item"><div class="r-head"><span class="r-dot"></span>Disk</div><p>Menunggu pemeriksaan nyata.</p></div>
+          <div class="ready-item"><div class="r-head"><span class="r-dot"></span>Internet</div><p>Menunggu pemeriksaan nyata.</p></div>
         </div>
       </div>
 
@@ -1323,6 +1387,7 @@
             <button class="btn-start" id="btn-start"><span class="rec-dot"></span><span id="btn-start-text">Mulai Rekam Lokal</span></button>
             <button class="btn-mark" id="btn-mark" data-tip="Tandai bab (M)">Tandai</button>
           </div>
+          <p class="loudness-note" id="loudness-note" hidden></p>
           <p style="font-size:14px;color:var(--muted);line-height:1.6;margin-top:16px">
             Rekaman lokal tetap jalan meski internet putus atau satu tujuan siaran terputus.
           </p>
@@ -1514,6 +1579,69 @@
       </div>
     </section>
 
+    <!-- PANDUAN OPERATOR -->
+    <section class="page" id="page-panduan">
+      <div class="page-head">
+        <div>
+          <div class="tag">[ <b>Panduan</b> ]</div>
+          <h2 style="margin-top:8px">Panduan Operator</h2>
+          <p>Satu halaman untuk urutan live, urutan berhenti, dan perbaikan masalah umum. Rekaman lokal selalu jalan tanpa internet.</p>
+        </div>
+        <div class="head-actions">
+          <button class="btn lime" data-goto="live">Ke Live &amp; Rekam</button>
+        </div>
+      </div>
+      <div class="guide-grid">
+        <div class="glass guide-card">
+          <div class="tag">[ <b>Urutan Live</b> ]</div>
+          <h3>Sebelum dan saat mulai</h3>
+          <ol>
+            <li>Colok mic atau receiver, lalu buka halaman Live &amp; Rekam.</li>
+            <li>Tekan Periksa Kesiapan. Perbaiki baris merah lebih dulu; baris kuning berarti rekaman lokal siap tetapi siaran mungkin belum.</li>
+            <li>Bicara dengan volume kajian biasa. Meter bergerak, puncak di bawah 0 dB, dan tidak ada badge CLIP.</li>
+            <li>Isi judul kajian dan nama pemateri.</li>
+            <li>Nyalakan saklar tujuan yang ikut disiarkan. Uji Koneksi di kartu tujuan memeriksa jangkauan server tanpa membuka stream.</li>
+            <li>Tekan Mulai Rekam Lokal lebih dulu, baru mulai tujuan siaran. Rekaman lokal adalah cadangan utama.</li>
+            <li>Selama kajian, tandai bab dengan tombol Tandai atau tombol M, dan pantau baris keselamatan sesi.</li>
+          </ol>
+        </div>
+        <div class="glass guide-card">
+          <div class="tag">[ <b>Urutan Berhenti</b> ]</div>
+          <h3>Selesai kajian</h3>
+          <ol>
+            <li>Berhenti tujuan siaran lebih dulu, satu per satu, sampai statusnya tidak live lagi.</li>
+            <li>Tekan Berhenti pada rekaman lokal dan konfirmasi.</li>
+            <li>Tunggu ringkasan sesi muncul. Jangan tutup Kalam sebelum berkas difinalisasi.</li>
+            <li>Periksa rekaman di halaman Rekaman: putar awal dan akhir berkas.</li>
+            <li>Potong atau ekspor MP3 dari Editor bila perlu. Berkas asli tetap utuh.</li>
+          </ol>
+          <p class="profile-note">Menutup Kalam saat sesi berjalan selalu meminta konfirmasi. Laptop juga dicegah tidur selama rekaman atau siaran berjalan.</p>
+        </div>
+        <div class="glass guide-card guide-wide">
+          <div class="tag">[ <b>Troubleshooting</b> ]</div>
+          <h3>Masalah umum dan perbaikannya</h3>
+          <ul>
+            <li><b>Mikrofon tidak terbaca.</b> Periksa kabel, receiver, dan baterai mic wireless. Pilih ulang perangkat di Pengaturan, lalu bicara untuk melihat meter. Bila meter diam padahal perangkat terpilih, cabut dan colok lagi receiver-nya.</li>
+            <li><b>FFmpeg belum ada.</b> Pasang lewat tombol Pasang FFmpeg di Pengaturan (winget resmi Windows), letakkan ffmpeg.exe di samping kalam.exe, atau pasang ulang Kalam dengan komponen FFmpeg. Tanpa FFmpeg, rekaman WAV lokal tetap jalan.</li>
+            <li><b>Disk penuh.</b> Kosongkan ruang disk folder rekaman atau pilih folder lain di Pengaturan. Format M4A dan MP3 jauh lebih ramping daripada WAV dan FLAC. Kalam menghentikan rekaman dengan jujur sebelum disk benar-benar penuh.</li>
+            <li><b>Koneksi putus.</b> Rekaman lokal tidak berhenti. Tujuan siaran menyambung ulang sendiri sesuai batas yang dipilih di kartu tujuan; periksa internet laptop dan status tujuan. Bila mount dipakai putaran harian, jeda putaran itu atau pakai login DJ prioritas.</li>
+            <li><b>Suara pecah atau clipping.</b> Turunkan gain, jauhkan mic dari mulut, dan periksa perkiraan loudness: sasaran bicara kira-kira −23 sampai −16 LUFS perkiraan, puncak tetap di bawah 0 dB.</li>
+            <li><b>Tujuan ditolak server.</b> Periksa host, port, mount atau Stream ID, nama pengguna, dan kata sandi source atau Stream Key dari panel server. Uji Koneksi membuktikan jangkauan server, tetapi kata sandi hanya terbukti saat siaran berhasil terhubung.</li>
+            <li><b>Update tersedia.</b> Modal update menunjukkan versi sekarang, versi terbaru, catatan, dan ukuran unduhan bila tercantum. Tidak ada yang diunduh atau dipasang sebelum kamu menekan Unduh Versi Baru.</li>
+          </ul>
+        </div>
+        <div class="glass guide-card guide-wide">
+          <div class="tag">[ <b>Keamanan</b> ]</div>
+          <h3>Rahasia dan profil</h3>
+          <ul>
+            <li>Kata sandi dan Stream Key tersimpan di brankas sistem laptop ini, tidak ditampilkan lagi, dan jangan dikirim lewat chat.</li>
+            <li>Ekspor profil tidak membawa kata sandi atau Stream Key. Sesudah impor di laptop lain, isi ulang rahasia tiap tujuan manual.</li>
+            <li>Judul, pemateri, dan penanda bab tersimpan selama rekaman berjalan, jadi crash tidak menghilangkan penanda. Draf judul dan pemateri dipulihkan saat Kalam dibuka lagi.</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
     <!-- PENGATURAN -->
     <section class="page" id="page-pengaturan">
       <div class="page-head">
@@ -1578,6 +1706,17 @@
               <p>Atau letakkan ffmpeg.exe di samping kalam.exe, atau pasang lewat PowerShell:</p>
               <div class="mono-box" data-no-translate>winget install --id Gyan.FFmpeg -e</div>
             </div>
+          </div>
+          <div class="glass settings-card">
+            <div class="tag">[ <b>Profil Operator</b> ]</div>
+            <p class="profile-note">Pindahkan tujuan siaran dan format rekaman ke laptop lain. Ekspor tidak membawa kata sandi atau Stream Key.</p>
+            <p class="profile-note warn">Peringatan: berkas profil berisi alamat server dan nama pengguna tujuan. Simpan baik-baik, dan isi ulang kata sandi tiap tujuan sesudah impor.</p>
+            <div class="form-actions">
+              <button class="btn lime" id="btn-export-profile">Ekspor Profil</button>
+              <button class="btn" id="btn-import-profile">Impor Profil</button>
+            </div>
+            <textarea class="profile-text" id="profile-text" dir="ltr" data-no-translate placeholder="{ }"></textarea>
+            <p class="profile-note" id="profile-status" hidden></p>
           </div>
         </div>
 
@@ -1655,6 +1794,18 @@
                 <label id="dest-secret-label">Kata sandi DJ</label>
                 <input id="dest-secret" type="password" placeholder="Tulis di sini, tersimpan aman di sistem" autocomplete="new-password" dir="ltr">
                 <small id="dest-secret-note">Kosongkan bila tidak ingin mengganti yang tersimpan. Jangan kirim lewat chat.</small>
+              </div>
+              <div class="form-field full">
+                <label for="dest-reconnect">Sambung ulang otomatis bila putus</label>
+                <select id="dest-reconnect">
+                  <option value="">Bawaan protokol (Icecast/Shoutcast terus, RTMP maks 5 kali)</option>
+                  <option value="0">Mati — berhenti pada kegagalan pertama</option>
+                  <option value="3">Maksimal 3 kali berurutan</option>
+                  <option value="5">Maksimal 5 kali berurutan</option>
+                  <option value="10">Maksimal 10 kali berurutan</option>
+                  <option value="999">Terus tanpa batas</option>
+                </select>
+                <small>Hitungan berurutan sejak live stabil terakhir. Rekaman lokal tidak pernah ikut berhenti.</small>
               </div>
               <div class="form-field full">
                 <label>Bitrate audio</label>
@@ -1797,6 +1948,19 @@
           <li><b>Putar ulang</b> rekaman dari halaman Rekaman</li>
           <li><b>Siaran</b> ke tujuan Icecast dan RTMP yang aktif</li>
         </ul>
+      </div>
+    </div>
+
+    <div class="rail-page" id="rail-panduan">
+      <div class="rail-card glass">
+        <div class="tag">[ <b>Ingat</b> ]</div>
+        <h3>Rekam lokal lebih dulu</h3>
+        <p>Mulai rekaman lokal sebelum tujuan siaran, dan berhenti siaran sebelum rekaman. Internet putus tidak menghentikan rekaman.</p>
+        <button class="btn lime" style="margin-top:14px;width:100%" data-goto="live">Ke Live &amp; Rekam</button>
+      </div>
+      <div class="rail-card glass">
+        <div class="tag">[ <b>Checklist</b> ]</div>
+        <p>Baris merah pada checklist kesiapan diperbaiki sebelum live. Baris kuning berarti rekaman lokal siap, siaran mungkin belum.</p>
       </div>
     </div>
 
@@ -2105,21 +2269,10 @@
     else if(playerRec){ togglePlayer(); }
     else { start(); }
   });
-  function syncSessionMeta(){
-    if(!invoke || !recording) return;
-    invoke("update_session_meta", {
-      title: titleEl.value || "Kajian",
-      speaker: speakerEl.value || "",
-      chapters: sessionMarks
-    }).catch(function(){});
-  }
-  titleEl.addEventListener("input", syncSessionMeta);
-  speakerEl.addEventListener("input", syncSessionMeta);
   function mark(){
     if(!running){ addLog("Tandai hanya saat sesi berjalan."); toast("Tandai hanya saat sesi berjalan."); return; }
     markCount++;
     var f = fmt((Date.now() - startedAt) / 1000);
-    syncSessionMeta();
     addLog("Penanda bab " + markCount + " pada <b>" + f.main + f.sec + "</b>.");
     var wrap = $("#session-marks");
     if(markCount === 1) wrap.innerHTML = "";
@@ -2313,7 +2466,7 @@
 
   /* ---------- keadaan awal dari hash / demo ---------- */
   var initial = new URLSearchParams(location.search).get("page") || (location.hash || "#live").slice(1);
-  if(["live","editor","rekaman","transkrip","terjadwal","pengaturan"].indexOf(initial) >= 0) goto(initial);
+  if(["live","editor","rekaman","transkrip","terjadwal","panduan","pengaturan"].indexOf(initial) >= 0) goto(initial);
 })();
 </script>
 
@@ -2520,6 +2673,74 @@
   titleEl.addEventListener("input", pushNowPlaying);
   speakerEl.addEventListener("input", pushNowPlaying);
   paintFilePreview();
+  /* ---------- pemulihan draft sesi (phase 2) ----------
+     Judul, pemateri, dan gain tersimpan lokal tiap berubah dan
+     dipulihkan saat Kalam dibuka lagi (maksimal 24 jam), agar
+     crash/refresh tidak mengosongkan isian operator. Penanda bab
+     selama rekaman juga didraftkan sebagai cadangan penanda sesi
+     backend. Tidak ada yang dikirim ke mana pun. */
+  var DRAFT_KEY = "kalam-draft-session";
+  var DRAFT_MARKS_KEY = "kalam-draft-marks";
+  function saveDraft(){
+    try{
+      localStorage.setItem(DRAFT_KEY, JSON.stringify({
+        title: titleEl.value || "",
+        speaker: speakerEl.value || "",
+        gain: Number(gainEl.value),
+        saved_at: Date.now()
+      }));
+    }catch(e){}
+  }
+  function saveDraftMarks(){
+    try{
+      localStorage.setItem(DRAFT_MARKS_KEY, JSON.stringify({
+        marks: sessionMarks,
+        saved_at: Date.now()
+      }));
+    }catch(e){}
+  }
+  function clearDraftMarks(){
+    try{ localStorage.removeItem(DRAFT_MARKS_KEY); }catch(e){}
+  }
+  titleEl.addEventListener("input", saveDraft);
+  speakerEl.addEventListener("input", saveDraft);
+  gainEl.addEventListener("input", saveDraft);
+  (function restoreDraft(){
+    try{
+      var raw = localStorage.getItem(DRAFT_KEY);
+      if(raw){
+        var draft = JSON.parse(raw);
+        if(draft && Date.now() - (draft.saved_at || 0) < 24 * 3600 * 1000){
+          var restored = false;
+          if(draft.title && !titleEl.value){ titleEl.value = draft.title; restored = true; }
+          if(draft.speaker && !speakerEl.value){ speakerEl.value = draft.speaker; restored = true; }
+          if(isFinite(draft.gain)){
+            gainEl.value = Math.max(0, Math.min(100, draft.gain));
+            paintGain();
+          }
+          if(restored){
+            paintFilePreview();
+            setTimeout(function(){
+              toast("Draf judul dan pemateri dipulihkan dari sesi sebelumnya.");
+              addLog("<b>Draf dipulihkan:</b> judul dan pemateri sesi sebelumnya. Periksa sebelum mulai.");
+            }, 600);
+          }
+        }
+      }
+      var rawMarks = localStorage.getItem(DRAFT_MARKS_KEY);
+      if(rawMarks){
+        var draftMarks = JSON.parse(rawMarks);
+        if(draftMarks && draftMarks.marks && draftMarks.marks.length &&
+           Date.now() - (draftMarks.saved_at || 0) < 24 * 3600 * 1000){
+          setTimeout(function(){
+            addLog("<b>Penanda sesi sebelumnya:</b> " + draftMarks.marks.length +
+              " penanda tersimpan bersama rekaman terakhir di arsip. Draf penanda dibersihkan saat rekaman berikutnya mulai.");
+          }, 900);
+        }
+      }
+    }catch(e){}
+  })();
+
 
   function setSide(key, text, dotCls){
     var b = $("#side-" + key); if(b) b.textContent = text;
@@ -3246,7 +3467,7 @@
       title: titleEl.value || "Kajian",
       speaker: speakerEl.value || ""
     }).then(function(info){
-      recording = info; markCount = 0; sessionMarks = []; peakHold = -Infinity; resetClip();
+      recording = info; markCount = 0; sessionMarks = []; clearDraftMarks(); peakHold = -Infinity; resetClip();
       recStartedAtUi = Date.now(); recMissingPolls = 0; lastError = "";
       recElapsedBase = info.elapsed_seconds || 0; recElapsedAt = Date.now();
       $("#timer").textContent = "00:00"; $("#timer-sec").textContent = ":00";
@@ -3355,6 +3576,9 @@
     } else if(modalMode === "transcript-download"){
       closeModal();
       startTranscriptDownload();
+    } else if(modalMode === "profile-import"){
+      closeModal();
+      runProfileImport();
     } else if(modalMode === "ffmpeg-install"){
       closeModal();
       startFfmpegInstall();
@@ -3377,6 +3601,7 @@
     if(!recording){ toast("Tandai hanya saat rekaman berjalan."); return; }
     markCount++;
     sessionMarks.push({ seconds: Math.round(recordingElapsed() * 10) / 10, label: "Bab " + markCount });
+    saveDraftMarks();
     var f = fmtClock(recordingElapsed());
     var wrap = $("#session-marks");
     if(markCount === 1) wrap.innerHTML = "";
@@ -3581,6 +3806,44 @@
         (anyActive ? " \u00b7 " + fmtRate(totalRate) : "");
     }
   }
+  /* Hasil uji koneksi per tujuan, bertahan melewati render ulang
+     kartu. Uji tidak membuka stream dan tidak merekam. */
+  var destTestResults = {};
+  var destTestBusy = {};
+  function destTestResultHtml(id){
+    var r = destTestResults[id];
+    if(!r) return "";
+    var label = r.state === "ok" ? "Berhasil"
+      : r.state === "failed" ? "Gagal" : "Tidak bisa dipastikan";
+    return '<div class="dest-test-result ' + esc(r.state) + '">' +
+      '<b>' + label + '.</b> <span>' + esc(r.detail) + '</span>' +
+      (r.fix ? ' <span>' + esc(r.fix) + '</span>' : '') +
+      (r.latency_ms != null
+        ? ' <span dir="ltr" data-no-translate>(' + r.latency_ms + ' ms)</span>' : '') +
+      '</div>';
+  }
+  function testDestination(id){
+    if(!invoke){ toast("Buka lewat aplikasi Kalam untuk menguji koneksi."); return; }
+    if(destTestBusy[id]) return;
+    destTestBusy[id] = true;
+    var d0 = settingsView
+      ? settingsView.destinations.filter(function(x){ return x.id === id; })[0] : null;
+    toast("Menguji koneksi " + (d0 ? d0.name : "tujuan") + " tanpa membuka stream…");
+    invoke("test_destination_connection", { id:id })
+      .then(function(result){
+        destTestResults[id] = result;
+        addLog("Uji koneksi <b>" + esc(result.name) + "</b>: " + esc(result.detail));
+      })
+      .catch(function(e){
+        destTestResults[id] = {
+          state:"failed", detail:String(e), fix:null, latency_ms:null
+        };
+      })
+      .then(function(){
+        delete destTestBusy[id];
+        if(settingsView) renderDestinations();
+      });
+  }
   function renderDestinations(){
     var list = $("#dest-list");
     var dests = settingsView ? settingsView.destinations : [];
@@ -3616,9 +3879,10 @@
             : d.running
             ? '<button class="btn" data-dest-stop="' + esc(d.id) + '">Berhenti</button>'
             : '<button class="btn lime" data-dest-start="' + esc(d.id) + '">Mulai Siaran</button>') +
+          '<button class="btn" data-dest-test="' + esc(d.id) + '">Uji Koneksi</button>' +
           '<button class="btn" data-dest-edit="' + esc(d.id) + '">Ubah</button>' +
           '<button class="btn" data-dest-delete="' + esc(d.id) + '">Hapus</button>' +
-          '</div></div>';
+          '</div>' + destTestResultHtml(d.id) + '</div>';
       }).join("");
     }
     $$("[data-dest-enabled-switch]").forEach(function(el){
@@ -3654,6 +3918,11 @@
       btn.addEventListener("click", function(){
         btn.disabled = true;
         stopDestination(btn.getAttribute("data-dest-stop"));
+      });
+    });
+    $$("[data-dest-test]").forEach(function(btn){
+      btn.addEventListener("click", function(){
+        testDestination(btn.getAttribute("data-dest-test"));
       });
     });
     $$("[data-dest-edit]").forEach(function(btn){
@@ -4072,6 +4341,8 @@
     $("#dest-poster-path").value = d ? (d.poster_path || "") : "";
     showSavedPoster(d ? (d.poster_path || "") : "");
     $("#dest-bitrate").value = String(d ? d.bitrate_kbps : 96);
+    $("#dest-reconnect").value =
+      d && d.reconnect_max_retries != null ? String(d.reconnect_max_retries) : "";
     $("#dest-secret").value = "";
     $("#dest-secret-note").textContent = d && d.has_secret
       ? "Rahasia sudah tersimpan di brankas sistem. Kosongkan bila tidak mengganti."
@@ -4143,7 +4414,9 @@
       stream_id: Number($("#dest-stream-id").value || 1),
       server_url: $("#dest-server-url").value.trim(),
       poster_path: $("#dest-poster-path").value,
-      bitrate_kbps: Number($("#dest-bitrate").value)
+      bitrate_kbps: Number($("#dest-bitrate").value),
+      reconnect_max_retries: $("#dest-reconnect").value === ""
+        ? null : Number($("#dest-reconnect").value)
     };
     invoke("save_destination", { destination: destination, secret: $("#dest-secret").value })
       .then(function(view){
@@ -4153,6 +4426,138 @@
       })
       .catch(function(e){ toast(String(e)); });
   });
+
+  /* ---------- phase 2: checklist kesiapan ---------- */
+  var readyLabels = {
+    mic:"Mikrofon", ffmpeg:"FFmpeg", destination:"Tujuan Siaran",
+    disk:"Disk", internet:"Internet"
+  };
+  var readinessBusy = false;
+  function renderReadiness(view){
+    var summary = $("#ready-summary");
+    var texts = {
+      ready:"Semua hijau. Siap live.",
+      local_only:"Rekaman lokal siap. Ada peringatan untuk siaran.",
+      not_ready:"Ada yang perlu diperbaiki sebelum live."
+    };
+    summary.textContent = texts[view.summary] || view.summary;
+    summary.className = "ready-summary " +
+      (view.summary === "ready" ? "ok" : view.summary === "not_ready" ? "fail" : "warn");
+    $("#ready-grid").innerHTML = (view.items || []).map(function(it){
+      return '<div class="ready-item ' + esc(it.state) + '">' +
+        '<div class="r-head"><span class="r-dot"></span>' +
+        esc(readyLabels[it.id] || it.id) + '</div>' +
+        (it.state !== "ok" ? '<p>' + esc(it.detail) + '</p>' : '') +
+        (it.value
+          ? '<span class="r-value" dir="auto" data-no-translate>' + esc(it.value) + '</span>'
+          : '') +
+        (it.fix ? '<p class="r-fix">' + esc(it.fix) + '</p>' : '') +
+        '</div>';
+    }).join("");
+  }
+  function runReadiness(){
+    if(!invoke){
+      $("#ready-summary").textContent =
+        "Checklist hanya berjalan di aplikasi Kalam.";
+      return;
+    }
+    if(readinessBusy) return;
+    readinessBusy = true;
+    var btn = $("#btn-readiness");
+    btn.disabled = true;
+    $("#ready-summary").textContent = "Memeriksa mic, FFmpeg, tujuan, disk, dan internet…";
+    invoke("readiness_check")
+      .then(renderReadiness)
+      .catch(function(e){
+        $("#ready-summary").textContent = "Checklist gagal diperiksa: " + e;
+        $("#ready-summary").className = "ready-summary fail";
+      })
+      .then(function(){
+        readinessBusy = false;
+        btn.disabled = false;
+      });
+  }
+  $("#btn-readiness").addEventListener("click", runReadiness);
+
+  /* ---------- phase 2: perkiraan loudness ---------- */
+  function paintLoudness(s){
+    var el = $("#loudness-note");
+    if(!el || !s) return;
+    var lufs = s.loudness_approx_lufs;
+    if(lufs == null || !isFinite(lufs)){ el.hidden = true; return; }
+    var guide = lufs < -26
+      ? "Terlalu pelan: naikkan gain atau dekatkan mic."
+      : lufs < -23
+      ? "Agak pelan: naikkan gain sedikit bila puncak masih jauh dari 0 dB."
+      : lufs <= -16
+      ? "Level bicara pas untuk kajian."
+      : lufs <= -12
+      ? "Agak keras: turunkan gain sedikit."
+      : "Terlalu keras: turunkan gain atau jauhkan mic.";
+    el.innerHTML = "<span>Perkiraan loudness sesi</span> <b dir=\"ltr\" data-no-translate>≈ " +
+      (lufs < 0 ? "−" : "") + Math.abs(lufs).toFixed(1).replace(".", ",") +
+      " LUFS</b> <span>(dari RMS, bukan meter resmi). Sasaran bicara kira-kira −23 sampai −16.</span> " +
+      "<span>" + guide + "</span>";
+    el.hidden = false;
+  }
+
+  /* ---------- phase 2: profil operator tanpa rahasia ---------- */
+  function profileStatus(text){
+    var el = $("#profile-status");
+    el.textContent = text;
+    el.hidden = !text;
+  }
+  $("#btn-export-profile").addEventListener("click", function(){
+    if(!invoke){ toast("Buka lewat aplikasi Kalam untuk mengekspor profil."); return; }
+    invoke("export_profile").then(function(text){
+      var box = $("#profile-text");
+      box.value = text;
+      box.focus();
+      box.select();
+      profileStatus("Profil diekspor tanpa kata sandi dan Stream Key. Salin teks ini ke berkas, simpan baik-baik karena berisi alamat server tujuan.");
+      if(navigator.clipboard && navigator.clipboard.writeText){
+        navigator.clipboard.writeText(text).then(function(){
+          toast("Profil tersalin. Tempel ke berkas untuk disimpan.");
+        }).catch(function(){});
+      }
+    }).catch(function(e){ profileStatus("Ekspor gagal: " + e); });
+  });
+  $("#btn-import-profile").addEventListener("click", function(){
+    if(!invoke){ toast("Buka lewat aplikasi Kalam untuk mengimpor profil."); return; }
+    var text = $("#profile-text").value.trim();
+    if(!text){
+      profileStatus("Tempel teks profil hasil ekspor Kalam dulu, lalu tekan Impor Profil.");
+      return;
+    }
+    modalMode = "profile-import";
+    openModal("Profil Operator", "Impor profil ini?",
+      "Tujuan dari profil ditambahkan dengan id baru <b style='color:var(--ink)'>tanpa kata sandi dan Stream Key</b>. " +
+      "Kolom rahasia apa pun di berkas diabaikan dan tidak disimpan. Sesudah impor, isi ulang rahasia tiap tujuan manual. " +
+      "Tujuan yang sama persis dengan yang sudah ada dilewati.",
+      "Ya, impor profil", "Batal");
+  });
+  function runProfileImport(){
+    var text = $("#profile-text").value.trim();
+    invoke("import_profile", { text:text }).then(function(result){
+      applySettings(result.settings);
+      var sum = result.summary || {};
+      var parts = [];
+      parts.push(sum.imported && sum.imported.length
+        ? "Diimpor: " + sum.imported.join(", ") + "."
+        : "Tidak ada tujuan baru yang diimpor.");
+      if(sum.skipped && sum.skipped.length){
+        parts.push("Dilewati: " + sum.skipped.join("; ") + ".");
+      }
+      if(sum.ignored_secret_fields){
+        parts.push(sum.ignored_secret_fields +
+          " kolom rahasia di berkas diabaikan dan tidak disimpan.");
+      }
+      parts.push("Isi ulang kata sandi atau Stream Key tiap tujuan impor di kartu tujuannya.");
+      profileStatus(parts.join(" "));
+      toast("Impor profil selesai. Isi ulang rahasia tiap tujuan.");
+      addLog("<b>Profil diimpor:</b> " + esc(parts.join(" ")));
+    }).catch(function(e){ profileStatus("Impor gagal: " + e); });
+  }
 
   /* ---------- folder rekaman pilihan operator ---------- */
   $("#btn-pick-folder").addEventListener("click", function(){
@@ -4278,21 +4683,53 @@
   /* ---------- pemeriksa update ---------- */
   var updateDownloadUrl = null;
   var pendingUpdateVersion = null;
+  /* Riwayat versi yang ditunda operator (phase 2): daftar lokal
+     {version, at}; kunci lama satu versi tetap dibaca agar
+     penundaan dari versi sebelumnya tidak hilang. */
+  function snoozeHistory(){
+    try{
+      var raw = localStorage.getItem("kalam-update-snooze-history");
+      var list = raw ? JSON.parse(raw) : [];
+      if(!Array.isArray(list)) list = [];
+      var legacy = localStorage.getItem("kalam-update-snooze");
+      if(legacy && !list.some(function(x){ return x.version === legacy; })){
+        list.push({ version: legacy, at: null });
+      }
+      return list;
+    }catch(e){ return []; }
+  }
   function snoozeUpdate(){
     if(!pendingUpdateVersion) return;
-    try{ localStorage.setItem("kalam-update-snooze", pendingUpdateVersion); }catch(e){}
+    try{
+      localStorage.setItem("kalam-update-snooze", pendingUpdateVersion);
+      var list = snoozeHistory().filter(function(x){
+        return x.version !== pendingUpdateVersion;
+      });
+      list.push({ version: pendingUpdateVersion, at: new Date().toISOString() });
+      localStorage.setItem("kalam-update-snooze-history",
+        JSON.stringify(list.slice(-10)));
+    }catch(e){}
   }
   function cleanUpdateNotes(notes){
     return String(notes || "").replace(/^Kalam\s+v?[0-9]+(\.[0-9]+)*\s*(\([^)]*\))?\s*:\s*/i, "");
+  }
+  function updateSizeText(check){
+    return check.download_size_bytes
+      ? fmtBytes(check.download_size_bytes)
+      : null;
   }
   function renderUpdateCheck(check){
     var notes = "";
     if(check.state === "available" && check.notes){
       notes = " Yang baru di versi ini: " + cleanUpdateNotes(check.notes);
     }
+    var size = check.state === "available" ? updateSizeText(check) : null;
     $("#update-detail").textContent = check.detail + notes +
       (check.state === "available"
-        ? " Unduhan dibuka di browser, lalu pasang seperti biasa."
+        ? (size
+            ? " Ukuran unduhan " + size + "."
+            : " Ukuran unduhan tidak tercantum di manifest rilis.") +
+          " Unduhan dibuka di browser, lalu pasang seperti biasa. Tidak ada yang diunduh atau dipasang diam-diam."
         : "");
     updateDownloadUrl = check.download_url;
     $("#btn-download-update").style.display =
@@ -4307,10 +4744,36 @@
     pendingUpdateVersion = check.latest_version;
     modalMode = "update-available";
     var notes = cleanUpdateNotes(check.notes);
-    openModal("Update Aplikasi", "Versi baru tersedia",
-      "Kalam versi <b style='color:var(--ink)' dir='ltr'>" + esc(check.latest_version) + "</b> sudah tersedia." +
-      (notes ? "<br><br>Yang baru di versi ini: " + esc(notes) : "") +
-      "<br><br>Unduhan dibuka di browser, lalu pasang seperti biasa. Tidak ada yang diunduh sebelum kamu menekan Unduh Versi Baru.",
+    var size = updateSizeText(check);
+    var snoozed = snoozeHistory();
+    var history = Array.isArray(check.history) ? check.history : [];
+    var html =
+      "<span>Versi sekarang</span> <b style='color:var(--ink)' dir='ltr' data-no-translate>" +
+      esc(check.current_version || "—") + "</b> <span aria-hidden='true'>→</span> " +
+      "<span>Versi terbaru</span> <b style='color:var(--ink)' dir='ltr' data-no-translate>" +
+      esc(check.latest_version) + "</b>" +
+      (check.pub_date
+        ? "<br><span>Tanggal rilis:</span> <span dir='ltr' data-no-translate>" +
+          esc(String(check.pub_date).slice(0, 10)) + "</span>"
+        : "") +
+      "<br><span>Ukuran unduhan:</span> " +
+      (size
+        ? "<b style='color:var(--ink)' dir='ltr' data-no-translate>" + esc(size) + "</b>"
+        : "<span>tidak tercantum di manifest rilis</span>") +
+      (notes ? "<br><br><span>Yang baru di versi ini:</span> " + esc(notes) : "") +
+      (history.length
+        ? "<br><br><span>Riwayat versi sebelumnya:</span><br>" + history.map(function(h){
+            return "<span dir='ltr' data-no-translate>" + esc(h.version) + "</span>" +
+              (h.notes ? " — " + esc(cleanUpdateNotes(h.notes)) : "");
+          }).join("<br>")
+        : "") +
+      (snoozed.length
+        ? "<br><br><span>Versi yang pernah kamu tunda:</span> " +
+          "<span dir='ltr' data-no-translate>" +
+          esc(snoozed.map(function(x){ return x.version; }).join(", ")) + "</span>"
+        : "") +
+      "<br><br><span>Unduhan dibuka di browser, lalu pasang seperti biasa. Tidak ada yang diunduh atau dipasang diam-diam sebelum kamu menekan Unduh Versi Baru.</span>";
+    openModal("Update Aplikasi", "Versi baru tersedia", html,
       "Unduh Versi Baru", "Nanti");
   }
   $("#btn-check-update").addEventListener("click", function(){
@@ -4360,7 +4823,7 @@
   setInterval(function(){
     if(!invoke) return;
     invoke("engine_status").then(function(s){
-      if(s) noteMicStall(s);
+      if(s){ noteMicStall(s); paintLoudness(s); }
     }).catch(function(){});
   }, 2000);
 
@@ -4472,6 +4935,7 @@
     }).catch(function(e){ toast("Daftar perangkat gagal dimuat: " + e); });
     refreshRecordings();
     addLog("Aplikasi dibuka. Rekaman lokal siap; tujuan siaran mengikuti pengaturanmu.");
+    setTimeout(runReadiness, 1800);
   }
 
   /* ---------- transkrip catatan kajian ----------
@@ -5134,7 +5598,159 @@
     "Suara pecah (clipping). Turunkan gain atau jauhkan mic.":"الصوت يتقطّع (clipping). اخفض الكسب أو أبعد الميكروفون.",
     "Ruang disk bebas":"مساحة القرص الحرّة",
     "kira-kira cukup":"تكفي تقريبًا",
-    "kali sesi ini. Turunkan gain atau jauhkan mic.":"مرّة في هذه الجلسة. اخفض الكسب أو أبعد الميكروفون."
+    "kali sesi ini. Turunkan gain atau jauhkan mic.":"مرّة في هذه الجلسة. اخفض الكسب أو أبعد الميكروفون.",
+    /* phase 2: panduan operator */
+    "Panduan":"الدليل","Panduan Operator":"دليل المشغِّل",
+    "Satu halaman untuk urutan live, urutan berhenti, dan perbaikan masalah umum. Rekaman lokal selalu jalan tanpa internet.":"صفحة واحدة لترتيب البثّ وترتيب الإيقاف وإصلاح المشكلات الشائعة. التسجيل المحلي يعمل دائمًا دون إنترنت.",
+    "Ke Live & Rekam":"إلى البثّ والتسجيل",
+    "Urutan Live":"ترتيب البثّ","Sebelum dan saat mulai":"قبل البدء وعند البدء",
+    "Colok mic atau receiver, lalu buka halaman Live & Rekam.":"صِل الميكروفون أو المستقبِل، ثم افتح صفحة البثّ والتسجيل.",
+    "Tekan Periksa Kesiapan. Perbaiki baris merah lebih dulu; baris kuning berarti rekaman lokal siap tetapi siaran mungkin belum.":"اضغط «فحص الجاهزية». أصلح الصفوف الحمراء أولًا؛ الصف الأصفر يعني أن التسجيل المحلي جاهز لكن البثّ ربما ليس بعد.",
+    "Bicara dengan volume kajian biasa. Meter bergerak, puncak di bawah 0 dB, dan tidak ada badge CLIP.":"تكلّم بصوت الدرس المعتاد. يتحرك العدّاد، والذروة دون 0 dB، ولا توجد شارة CLIP.",
+    "Isi judul kajian dan nama pemateri.":"املأ عنوان الدرس واسم المحاضر.",
+    "Nyalakan saklar tujuan yang ikut disiarkan. Uji Koneksi di kartu tujuan memeriksa jangkauan server tanpa membuka stream.":"شغِّل مفاتيح الوجهات التي ستُبثّ. اختبار الاتصال في بطاقة الوجهة يفحص وصول الخادم دون فتح بثّ.",
+    "Tekan Mulai Rekam Lokal lebih dulu, baru mulai tujuan siaran. Rekaman lokal adalah cadangan utama.":"اضغط «ابدأ التسجيل المحلي» أولًا، ثم ابدأ وجهات البثّ. التسجيل المحلي هو النسخة الاحتياطية الأساسية.",
+    "Selama kajian, tandai bab dengan tombol Tandai atau tombol M, dan pantau baris keselamatan sesi.":"أثناء الدرس، ضع علامات الفصول بزرّ «علامة» أو زرّ M، وراقب سطر سلامة الجلسة.",
+    "Urutan Berhenti":"ترتيب الإيقاف","Selesai kajian":"انتهاء الدرس",
+    "Berhenti tujuan siaran lebih dulu, satu per satu, sampai statusnya tidak live lagi.":"أوقف وجهات البثّ أولًا، واحدة تلو الأخرى، حتى لا تعود حالتها مباشرة.",
+    "Tekan Berhenti pada rekaman lokal dan konfirmasi.":"اضغط «إيقاف» على التسجيل المحلي وأكِّد.",
+    "Tunggu ringkasan sesi muncul. Jangan tutup Kalam sebelum berkas difinalisasi.":"انتظر ظهور ملخص الجلسة. لا تُغلق كلام قبل إنهاء الملف.",
+    "Periksa rekaman di halaman Rekaman: putar awal dan akhir berkas.":"افحص التسجيل في صفحة التسجيلات: شغِّل بداية الملف ونهايته.",
+    "Potong atau ekspor MP3 dari Editor bila perlu. Berkas asli tetap utuh.":"قصّ أو صدِّر MP3 من المحرِّر عند الحاجة. يبقى الملف الأصلي كاملًا.",
+    "Menutup Kalam saat sesi berjalan selalu meminta konfirmasi. Laptop juga dicegah tidur selama rekaman atau siaran berjalan.":"إغلاق كلام أثناء جلسة جارية يطلب التأكيد دائمًا. ويُمنَع الحاسوب من النوم أثناء التسجيل أو البثّ.",
+    "Troubleshooting":"استكشاف الأخطاء","Masalah umum dan perbaikannya":"المشكلات الشائعة وإصلاحها",
+    "Mikrofon tidak terbaca.":"الميكروفون لا يُقرأ.",
+    "Periksa kabel, receiver, dan baterai mic wireless. Pilih ulang perangkat di Pengaturan, lalu bicara untuk melihat meter. Bila meter diam padahal perangkat terpilih, cabut dan colok lagi receiver-nya.":"تحقّق من الكابل والمستقبِل وبطارية الميكروفون اللاسلكي. اختر الجهاز مجددًا في الإعدادات، ثم تكلّم لرؤية العدّاد. إن بقي العدّاد ساكنًا رغم اختيار الجهاز، افصل المستقبِل وصِله مجددًا.",
+    "FFmpeg belum ada.":"FFmpeg غير موجود بعد.",
+    "Pasang lewat tombol Pasang FFmpeg di Pengaturan (winget resmi Windows), letakkan ffmpeg.exe di samping kalam.exe, atau pasang ulang Kalam dengan komponen FFmpeg. Tanpa FFmpeg, rekaman WAV lokal tetap jalan.":"ثبِّته بزرّ «تثبيت FFmpeg» في الإعدادات (winget الرسمي في ويندوز)، أو ضع ffmpeg.exe بجانب kalam.exe، أو أعد تثبيت كلام مع مكوِّن FFmpeg. دون FFmpeg يبقى تسجيل WAV المحلي يعمل.",
+    "Disk penuh.":"القرص ممتلئ.",
+    "Kosongkan ruang disk folder rekaman atau pilih folder lain di Pengaturan. Format M4A dan MP3 jauh lebih ramping daripada WAV dan FLAC. Kalam menghentikan rekaman dengan jujur sebelum disk benar-benar penuh.":"أفرغ مساحة قرص مجلد التسجيلات أو اختر مجلدًا آخر في الإعدادات. صيغتا M4A وMP3 أخفّ بكثير من WAV وFLAC. يوقف كلام التسجيل بصدق قبل امتلاء القرص تمامًا.",
+    "Koneksi putus.":"انقطع الاتصال.",
+    "Rekaman lokal tidak berhenti. Tujuan siaran menyambung ulang sendiri sesuai batas yang dipilih di kartu tujuan; periksa internet laptop dan status tujuan. Bila mount dipakai putaran harian, jeda putaran itu atau pakai login DJ prioritas.":"التسجيل المحلي لا يتوقف. تعيد وجهة البثّ الاتصال بنفسها حسب الحدّ المختار في بطاقة الوجهة؛ تحقّق من إنترنت الحاسوب وحالة الوجهة. إن كان التشغيل اليومي يستعمل نقطة البثّ، أوقفه مؤقتًا أو استعمل دخول DJ ذا الأولوية.",
+    "Suara pecah atau clipping.":"الصوت يتقطّع أو يتشبّع.",
+    "Turunkan gain, jauhkan mic dari mulut, dan periksa perkiraan loudness: sasaran bicara kira-kira −23 sampai −16 LUFS perkiraan, puncak tetap di bawah 0 dB.":"اخفض الكسب، وأبعد الميكروفون عن الفم، وافحص تقدير جهارة الصوت: هدف الكلام تقريبًا −23 إلى −16 LUFS تقديري، والذروة تبقى دون 0 dB.",
+    "Tujuan ditolak server.":"رفض الخادم الوجهة.",
+    "Periksa host, port, mount atau Stream ID, nama pengguna, dan kata sandi source atau Stream Key dari panel server. Uji Koneksi membuktikan jangkauan server, tetapi kata sandi hanya terbukti saat siaran berhasil terhubung.":"تحقّق من المضيف والمنفذ ونقطة البثّ أو Stream ID واسم المستخدم وكلمة مرور المصدر أو Stream Key من لوحة الخادم. اختبار الاتصال يثبت وصول الخادم، لكن كلمة المرور تثبت فقط عند نجاح اتصال البثّ.",
+    "Update tersedia.":"يتوفر تحديث.",
+    "Modal update menunjukkan versi sekarang, versi terbaru, catatan, dan ukuran unduhan bila tercantum. Tidak ada yang diunduh atau dipasang sebelum kamu menekan Unduh Versi Baru.":"تُظهر نافذة التحديث الإصدار الحالي وأحدث إصدار والملاحظات وحجم التنزيل إن ذُكر. لا يُنزَّل أو يُثبَّت شيء قبل ضغط «تنزيل الإصدار الجديد».",
+    "Rahasia dan profil":"الأسرار والملف الشخصي",
+    "Kata sandi dan Stream Key tersimpan di brankas sistem laptop ini, tidak ditampilkan lagi, dan jangan dikirim lewat chat.":"تُحفَظ كلمات المرور وStream Key في خزنة نظام هذا الحاسوب، ولا تُعرَض مجددًا، ولا تُرسَل عبر المحادثة.",
+    "Ekspor profil tidak membawa kata sandi atau Stream Key. Sesudah impor di laptop lain, isi ulang rahasia tiap tujuan manual.":"تصدير الملف الشخصي لا يحمل كلمات المرور أو Stream Key. بعد الاستيراد في حاسوب آخر، املأ سرّ كل وجهة يدويًا مجددًا.",
+    "Judul, pemateri, dan penanda bab tersimpan selama rekaman berjalan, jadi crash tidak menghilangkan penanda. Draf judul dan pemateri dipulihkan saat Kalam dibuka lagi.":"يُحفَظ العنوان والمحاضر وعلامات الفصول أثناء التسجيل، فلا يفقد الانهيار العلامات. تُستعاد مسودة العنوان والمحاضر عند فتح كلام مجددًا.",
+    "Ingat":"تذكّر","Rekam lokal lebih dulu":"التسجيل المحلي أولًا",
+    "Mulai rekaman lokal sebelum tujuan siaran, dan berhenti siaran sebelum rekaman. Internet putus tidak menghentikan rekaman.":"ابدأ التسجيل المحلي قبل وجهات البثّ، وأوقف البثّ قبل التسجيل. انقطاع الإنترنت لا يوقف التسجيل.",
+    "Checklist":"قائمة الفحص",
+    "Baris merah pada checklist kesiapan diperbaiki sebelum live. Baris kuning berarti rekaman lokal siap, siaran mungkin belum.":"تُصلَح الصفوف الحمراء في قائمة الجاهزية قبل البثّ. الصف الأصفر يعني أن التسجيل المحلي جاهز، والبثّ ربما ليس بعد.",
+    /* phase 2: checklist kesiapan */
+    "Checklist Kesiapan":"قائمة الجاهزية","Belum diperiksa.":"لم يُفحَص بعد.",
+    "Periksa Kesiapan":"فحص الجاهزية","Menunggu pemeriksaan nyata.":"بانتظار فحص حقيقي.",
+    "Disk":"القرص","Internet":"الإنترنت",
+    "Semua hijau. Siap live.":"كلها خضراء. جاهز للبثّ.",
+    "Rekaman lokal siap. Ada peringatan untuk siaran.":"التسجيل المحلي جاهز. توجد تحذيرات للبثّ.",
+    "Ada yang perlu diperbaiki sebelum live.":"يوجد ما يحتاج إصلاحًا قبل البثّ.",
+    "Memeriksa mic, FFmpeg, tujuan, disk, dan internet…":"جارٍ فحص الميكروفون وFFmpeg والوجهات والقرص والإنترنت…",
+    "Checklist hanya berjalan di aplikasi Kalam.":"قائمة الجاهزية تعمل في تطبيق كلام فقط.",
+    "Checklist gagal diperiksa:":"فشل فحص قائمة الجاهزية:",
+    "Mikrofon tidak mengirim audio.":"الميكروفون لا يرسل صوتًا.",
+    "Periksa mic, kabel/receiver, dan perangkat terpilih di Pengaturan, lalu bicara untuk melihat meter bergerak.":"تحقّق من الميكروفون والكابل/المستقبِل والجهاز المختار في الإعدادات، ثم تكلّم لرؤية العدّاد يتحرك.",
+    "Mikrofon belum dipantau.":"الميكروفون غير مراقَب بعد.",
+    "Pilih mikrofon di Pengaturan, lalu bicara untuk melihat meter bergerak.":"اختر الميكروفون في الإعدادات، ثم تكلّم لرؤية العدّاد يتحرك.",
+    "Mikrofon terpantau. Bicara sebentar dan pastikan meter bergerak, puncak di bawah 0 dB.":"الميكروفون مراقَب. تكلّم قليلًا وتأكد أن العدّاد يتحرك والذروة دون 0 dB.",
+    "FFmpeg pendamping siap.":"FFmpeg المرافق جاهز.",
+    "FFmpeg belum ada, padahal dibutuhkan format rekaman atau tujuan siaran ini.":"FFmpeg غير موجود، مع أن صيغة التسجيل أو وجهة البثّ هذه تحتاجه.",
+    "Pasang FFmpeg lewat tombol di Pengaturan, letakkan ffmpeg.exe di samping kalam.exe, atau pilih format WAV untuk rekaman lokal saja.":"ثبِّت FFmpeg بالزرّ في الإعدادات، أو ضع ffmpeg.exe بجانب kalam.exe، أو اختر صيغة WAV للتسجيل المحلي فقط.",
+    "FFmpeg belum ada. Rekaman WAV lokal tetap jalan, tetapi siaran dan format M4A/MP3/FLAC membutuhkannya.":"FFmpeg غير موجود بعد. تسجيل WAV المحلي يبقى يعمل، لكن البثّ وصيغ M4A/MP3/FLAC تحتاجه.",
+    "Pasang FFmpeg lewat tombol di Pengaturan bila ingin menyiarkan atau memakai format terkompresi.":"ثبِّت FFmpeg بالزرّ في الإعدادات إن أردت البثّ أو استعمال صيغة مضغوطة.",
+    "Belum ada tujuan yang ikut disiarkan. Rekaman lokal tetap bisa jalan tanpa siaran.":"لا وجهة تُبثّ بعد. يبقى التسجيل المحلي يعمل دون بثّ.",
+    "Tambahkan tujuan di Pengaturan, atau nyalakan saklar Ikut disiarkan pada tujuan yang ada.":"أضف وجهة في الإعدادات، أو شغِّل مفتاح «يُبثّ معها» على وجهة موجودة.",
+    "Tujuan ikut disiarkan lengkap dengan rahasia tersimpan. Pakai tombol Uji Koneksi di kartu tujuan untuk memeriksa jangkauan server tanpa live.":"الوجهات التي تُبثّ كاملة مع أسرار محفوظة. استعمل زرّ «اختبار الاتصال» في بطاقة الوجهة لفحص وصول الخادم دون بثّ.",
+    "Ada tujuan ikut disiarkan yang belum siap.":"توجد وجهة تُبثّ ليست جاهزة بعد.",
+    "Lengkapi tujuan bermasalah di Pengaturan, termasuk kata sandi source atau Stream Key-nya.":"أكمل الوجهة ذات المشكلة في الإعدادات، بما في ذلك كلمة مرور المصدر أو Stream Key.",
+    "Folder rekaman pilihan bermasalah.":"مجلد التسجيلات المختار فيه مشكلة.",
+    "Pilih folder rekaman yang ada dan bisa ditulis di Pengaturan, atau kembali ke folder bawaan.":"اختر مجلد تسجيلات موجودًا وقابلًا للكتابة في الإعدادات، أو عد إلى المجلد الافتراضي.",
+    "Ruang disk bebas tidak bisa diperiksa di laptop ini.":"لا يمكن فحص مساحة القرص الحرّة في هذا الحاسوب.",
+    "Periksa ruang bebas folder rekaman secara manual sebelum kajian panjang.":"افحص المساحة الحرّة لمجلد التسجيلات يدويًا قبل درس طويل.",
+    "Ruang disk folder rekaman terlalu sempit untuk memulai rekaman.":"مساحة قرص مجلد التسجيلات ضيقة جدًا لبدء التسجيل.",
+    "Kosongkan ruang disk atau pilih folder rekaman lain di Pengaturan.":"أفرغ مساحة القرص أو اختر مجلد تسجيلات آخر في الإعدادات.",
+    "Ruang disk kira-kira tidak cukup satu jam untuk format rekaman ini.":"مساحة القرص لا تكفي تقريبًا ساعة واحدة لصيغة التسجيل هذه.",
+    "Kosongkan ruang disk, atau ganti format rekaman yang lebih ramping (M4A/MP3).":"أفرغ مساحة القرص، أو غيِّر إلى صيغة تسجيل أخفّ (M4A/MP3).",
+    "Ruang disk folder rekaman lega untuk format ini.":"مساحة قرص مجلد التسجيلات واسعة لهذه الصيغة.",
+    "Jangkauan internet belum diperiksa.":"لم يُفحَص وصول الإنترنت بعد.",
+    "Tekan Periksa Kesiapan untuk menguji jangkauan server tujuan.":"اضغط «فحص الجاهزية» لاختبار وصول خادم الوجهة.",
+    "Server tujuan terjangkau dari laptop ini.":"خادم الوجهة يمكن الوصول إليه من هذا الحاسوب.",
+    "Server tujuan tidak terjangkau. Siaran kemungkinan gagal, tetapi rekaman lokal tetap jalan.":"لا يمكن الوصول إلى خادم الوجهة. قد يفشل البثّ، لكن التسجيل المحلي يبقى يعمل.",
+    "Periksa koneksi internet laptop, host, dan port tujuan. Rekaman lokal tidak bergantung internet.":"تحقّق من اتصال إنترنت الحاسوب ومضيف الوجهة ومنفذها. التسجيل المحلي لا يعتمد على الإنترنت.",
+    "Internet tidak terjangkau saat ini. Rekaman lokal tetap jalan; siaran dan pemeriksaan update membutuhkan internet.":"لا يمكن الوصول إلى الإنترنت الآن. التسجيل المحلي يبقى يعمل؛ البثّ وفحص التحديث يحتاجان الإنترنت.",
+    "Periksa koneksi internet laptop bila ingin menyiarkan.":"تحقّق من اتصال إنترنت الحاسوب إن أردت البثّ.",
+    /* phase 2: uji koneksi tujuan */
+    "Uji Koneksi":"اختبار الاتصال","Berhasil":"نجح","Tidak bisa dipastikan":"لا يمكن التأكد",
+    "Tujuan ini sedang live sekarang, jadi koneksi dan kredensialnya sudah terbukti. Uji tidak membuka sambungan baru.":"هذه الوجهة مباشرة الآن، فاتصالها وبيانات اعتمادها مثبتة. الاختبار لا يفتح اتصالًا جديدًا.",
+    "Tujuan ini sedang menyambung. Tunggu statusnya menjadi Terhubung atau Gagal, lalu uji lagi bila perlu.":"هذه الوجهة تتصل الآن. انتظر حتى تصبح حالتها «متصل» أو «فشل»، ثم اختبر مجددًا عند الحاجة.",
+    "Pengaturan tujuan belum lengkap:":"إعدادات الوجهة غير كاملة بعد:",
+    "Lengkapi pengaturan tujuan ini di Pengaturan, lalu uji lagi.":"أكمل إعدادات هذه الوجهة في الإعدادات، ثم اختبر مجددًا.",
+    "Protokol tujuan ini belum aktif di versi Kalam ini, jadi koneksinya belum bisa diuji.":"بروتوكول هذه الوجهة غير نشط في هذا الإصدار من كلام، فلا يمكن اختبار اتصالها بعد.",
+    "Kata sandi source atau Stream Key tujuan ini belum disimpan.":"كلمة مرور المصدر أو Stream Key لهذه الوجهة غير محفوظة بعد.",
+    "Isi kata sandi source atau Stream Key pada kartu tujuan di Pengaturan, lalu uji lagi.":"املأ كلمة مرور المصدر أو Stream Key في بطاقة الوجهة في الإعدادات، ثم اختبر مجددًا.",
+    "Alamat server tujuan ini tidak bisa diurai menjadi host dan port.":"لا يمكن تحليل عنوان خادم هذه الوجهة إلى مضيف ومنفذ.",
+    "Periksa host, port, atau alamat server tujuan ini di Pengaturan.":"تحقّق من مضيف هذه الوجهة ومنفذها أو عنوان خادمها في الإعدادات.",
+    "Server tidak terjangkau:":"لا يمكن الوصول إلى الخادم:",
+    "Periksa koneksi internet laptop, host, dan port tujuan. Bila server memakai port TLS, port source biasanya berbeda.":"تحقّق من اتصال إنترنت الحاسوب ومضيف الوجهة ومنفذها. إن استعمل الخادم منفذ TLS، فمنفذ المصدر مختلف عادة.",
+    "Server terjangkau dan menjawab sebagai server stream. Kata sandi tidak bisa dipastikan tanpa membuka stream, dan uji ini sengaja tidak membukanya; kata sandi terbukti saat siaran pertama berhasil terhubung.":"الخادم يمكن الوصول إليه ويجيب كخادم بثّ. لا يمكن التأكد من كلمة المرور دون فتح بثّ، وهذا الاختبار لا يفتحه عمدًا؛ تثبت كلمة المرور عند نجاح اتصال أول بثّ.",
+    "Bila siaran nanti ditolak, periksa nama pengguna dan kata sandi source dari panel server.":"إن رُفض البثّ لاحقًا، تحقّق من اسم المستخدم وكلمة مرور المصدر من لوحة الخادم.",
+    "Port terbuka dan menjawab, tetapi jawabannya tidak dikenali sebagai server stream ini. Kata sandi belum bisa dipastikan.":"المنفذ مفتوح ويجيب، لكن إجابته لا تُعرَف كخادم البثّ هذا. لا يمكن التأكد من كلمة المرور بعد.",
+    "Periksa host dan port: port ini mungkin layanan lain atau port TLS, bukan port source.":"تحقّق من المضيف والمنفذ: قد يكون هذا المنفذ خدمة أخرى أو منفذ TLS، لا منفذ المصدر.",
+    "Port terbuka, tetapi server tidak menjawab permintaan status. Kata sandi belum bisa dipastikan.":"المنفذ مفتوح، لكن الخادم لا يجيب طلب الحالة. لا يمكن التأكد من كلمة المرور بعد.",
+    "Periksa host dan port tujuan, lalu coba siaran singkat bila operator siap.":"تحقّق من مضيف الوجهة ومنفذها، ثم جرِّب بثًّا قصيرًا إن كان المشغِّل جاهزًا.",
+    "Server RTMPS terjangkau. Stream Key tidak bisa dipastikan tanpa benar-benar live, dan uji ini sengaja tidak membuka stream.":"خادم RTMPS يمكن الوصول إليه. لا يمكن التأكد من Stream Key دون بثّ فعلي، وهذا الاختبار لا يفتح بثًّا عمدًا.",
+    "Bila siaran nanti ditolak, periksa alamat server dan Stream Key dari sesi Live Stream.":"إن رُفض البثّ لاحقًا، تحقّق من عنوان الخادم وStream Key من جلسة البثّ المباشر.",
+    "Server menjawab jabat tangan RTMP. Stream Key tidak bisa dipastikan tanpa publish, dan uji ini sengaja tidak membuka stream.":"الخادم يجيب مصافحة RTMP. لا يمكن التأكد من Stream Key دون نشر، وهذا الاختبار لا يفتح بثًّا عمدًا.",
+    "Bila siaran nanti ditolak, periksa alamat server dan Stream Key.":"إن رُفض البثّ لاحقًا، تحقّق من عنوان الخادم وStream Key.",
+    "Port terbuka, tetapi tidak menjawab jabat tangan RTMP. Ini kemungkinan bukan server RTMP polos.":"المنفذ مفتوح، لكنه لا يجيب مصافحة RTMP. هذا على الأرجح ليس خادم RTMP عاديًا.",
+    "Periksa alamat server dan port. Untuk RTMPS (TLS) alamat harus diawali rtmps://.":"تحقّق من عنوان الخادم والمنفذ. ل RTMPS (TLS) يجب أن يبدأ العنوان ب rtmps://.",
+    /* phase 2: reconnect, profil, loudness, update, draft */
+    "Sambung ulang otomatis bila putus":"إعادة الاتصال تلقائيًا عند الانقطاع",
+    "Bawaan protokol (Icecast/Shoutcast terus, RTMP maks 5 kali)":"افتراضي البروتوكول (Icecast/Shoutcast باستمرار، RTMP بحد أقصى ٥ مرات)",
+    "Mati — berhenti pada kegagalan pertama":"موقوف — يتوقف عند أول فشل",
+    "Maksimal 3 kali berurutan":"بحد أقصى ٣ مرات متتالية",
+    "Maksimal 5 kali berurutan":"بحد أقصى ٥ مرات متتالية",
+    "Maksimal 10 kali berurutan":"بحد أقصى ١٠ مرات متتالية",
+    "Terus tanpa batas":"باستمرار دون حدّ",
+    "Hitungan berurutan sejak live stabil terakhir. Rekaman lokal tidak pernah ikut berhenti.":"العدّ المتتالي منذ آخر بثّ مستقر. التسجيل المحلي لا يتوقف معه أبدًا.",
+    "Profil Operator":"الملف الشخصي للمشغِّل",
+    "Pindahkan tujuan siaran dan format rekaman ke laptop lain. Ekspor tidak membawa kata sandi atau Stream Key.":"انقل وجهات البثّ وصيغة التسجيل إلى حاسوب آخر. التصدير لا يحمل كلمات المرور أو Stream Key.",
+    "Peringatan: berkas profil berisi alamat server dan nama pengguna tujuan. Simpan baik-baik, dan isi ulang kata sandi tiap tujuan sesudah impor.":"تحذير: ملف الملف الشخصي يحتوي عناوين خوادم الوجهات وأسماء مستخدميها. احفظه جيدًا، واملأ كلمة مرور كل وجهة مجددًا بعد الاستيراد.",
+    "Ekspor Profil":"تصدير الملف الشخصي","Impor Profil":"استيراد الملف الشخصي",
+    "Profil diekspor tanpa kata sandi dan Stream Key. Salin teks ini ke berkas, simpan baik-baik karena berisi alamat server tujuan.":"صُدِّر الملف الشخصي دون كلمات مرور أو Stream Key. انسخ هذا النص إلى ملف واحفظه جيدًا لأنه يحتوي عناوين خوادم الوجهات.",
+    "Profil tersalin. Tempel ke berkas untuk disimpan.":"نُسخ الملف الشخصي. الصقه في ملف لحفظه.",
+    "Tempel teks profil hasil ekspor Kalam dulu, lalu tekan Impor Profil.":"الصق نص الملف الشخصي المصدَّر من كلام أولًا، ثم اضغط «استيراد الملف الشخصي».",
+    "Impor profil ini?":"استيراد هذا الملف الشخصي؟",
+    "Tujuan dari profil ditambahkan dengan id baru":"تُضاف وجهات الملف الشخصي بمعرِّف جديد",
+    "tanpa kata sandi dan Stream Key":"دون كلمات مرور وStream Key",
+    "Kolom rahasia apa pun di berkas diabaikan dan tidak disimpan. Sesudah impor, isi ulang rahasia tiap tujuan manual. Tujuan yang sama persis dengan yang sudah ada dilewati.":"أي عمود سرّي في الملف يُتجاهَل ولا يُحفَظ. بعد الاستيراد، املأ سرّ كل وجهة يدويًا مجددًا. الوجهات المطابقة تمامًا للموجودة تُتخطّى.",
+    "Ya, impor profil":"نعم، استورد الملف الشخصي",
+    "Diimpor:":"استُورد:","Tidak ada tujuan baru yang diimpor.":"لا وجهات جديدة استُوردت.",
+    "Dilewati:":"تُخطّي:","kolom rahasia di berkas diabaikan dan tidak disimpan.":"أعمدة سرية في الملف تُجاهِلت ولم تُحفَظ.",
+    "Isi ulang kata sandi atau Stream Key tiap tujuan impor di kartu tujuannya.":"املأ كلمة مرور أو Stream Key لكل وجهة مستوردة مجددًا في بطاقة وجهتها.",
+    "Impor profil selesai. Isi ulang rahasia tiap tujuan.":"اكتمل استيراد الملف الشخصي. املأ سرّ كل وجهة مجددًا.",
+    "Ekspor gagal:":"فشل التصدير:","Impor gagal:":"فشل الاستيراد:",
+    "Perkiraan loudness sesi":"تقدير جهارة صوت الجلسة",
+    "(dari RMS, bukan meter resmi). Sasaran bicara kira-kira −23 sampai −16.":"(من RMS، ليس عدّادًا رسميًا). هدف الكلام تقريبًا −23 إلى −16.",
+    "Terlalu pelan: naikkan gain atau dekatkan mic.":"هادئ جدًا: ارفع الكسب أو قرِّب الميكروفون.",
+    "Agak pelan: naikkan gain sedikit bila puncak masih jauh dari 0 dB.":"هادئ قليلًا: ارفع الكسب قليلًا إن كانت الذروة بعيدة عن 0 dB.",
+    "Level bicara pas untuk kajian.":"مستوى الكلام مناسب للدرس.",
+    "Agak keras: turunkan gain sedikit.":"عالٍ قليلًا: اخفض الكسب قليلًا.",
+    "Terlalu keras: turunkan gain atau jauhkan mic.":"عالٍ جدًا: اخفض الكسب أو أبعد الميكروفون.",
+    "Versi sekarang":"الإصدار الحالي","Versi terbaru":"أحدث إصدار",
+    "Tanggal rilis:":"تاريخ الإصدار:","Ukuran unduhan:":"حجم التنزيل:",
+    "tidak tercantum di manifest rilis":"غير مذكور في بيان الإصدار",
+    "Ukuran unduhan tidak tercantum di manifest rilis.":"حجم التنزيل غير مذكور في بيان الإصدار.",
+    "Yang baru di versi ini:":"الجديد في هذا الإصدار:",
+    "Riwayat versi sebelumnya:":"سجلّ الإصدارات السابقة:",
+    "Versi yang pernah kamu tunda:":"الإصدارات التي أجّلتها:",
+    "Unduhan dibuka di browser, lalu pasang seperti biasa. Tidak ada yang diunduh atau dipasang diam-diam sebelum kamu menekan Unduh Versi Baru.":"يُفتح التنزيل في المتصفح، ثم ثبِّت كالمعتاد. لا يُنزَّل أو يُثبَّت شيء خفية قبل ضغط «تنزيل الإصدار الجديد».",
+    "Draf judul dan pemateri dipulihkan dari sesi sebelumnya.":"استُعيدت مسودة العنوان والمحاضر من الجلسة السابقة.",
+    "judul dan pemateri sesi sebelumnya. Periksa sebelum mulai.":"عنوان الجلسة السابقة ومحاضرها. افحص قبل البدء.",
+    "penanda tersimpan bersama rekaman terakhir di arsip. Draf penanda dibersihkan saat rekaman berikutnya mulai.":"علامات محفوظة مع آخر تسجيل في الأرشيف. تُمسح مسودة العلامات عند بدء التسجيل التالي."
 
   };
   var lang = "id";

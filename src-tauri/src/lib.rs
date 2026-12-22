@@ -18,14 +18,18 @@ use app_core::broadcast::{
     Protocol, UpdateCheck,
 };
 use app_core::editor::{ChapterMark, EditRequest, EditResult, EditorInfo, RecordingMeta};
+use app_core::readiness::{
+    evaluate_readiness, probe_internet, readiness_summary, test_destination, DestinationFact,
+    DestinationTest, ReadinessContext, ReadinessItem,
+};
 use app_core::transcript::{
     download_transcript_pack, export_note_txt, load_note, remove_transcript_pack, save_note,
     transcribe_recording, transcript_status, NoteView, TranscriptResult, TranscriptStatus,
 };
 use app_core::{
-    default_recordings_dir, effective_recordings_dir, list_input_devices, list_recordings,
-    recordings_dir_problem, validate_recordings_dir, Engine, EngineStatus, LevelEvent,
-    RecordingFile, RecordingFormat, RecordingStatus, RecordingSummary,
+    default_recordings_dir, disk_free_bytes, effective_recordings_dir, list_input_devices,
+    list_recordings, recordings_dir_problem, validate_recordings_dir, Engine, EngineStatus,
+    LevelEvent, RecordingFile, RecordingFormat, RecordingStatus, RecordingSummary,
 };
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -1051,6 +1055,125 @@ async fn transcript_run(
     result.map_err(|e| format!("transkrip gagal dijalankan: {e}"))?
 }
 
+// ------------------------------------------------------------ phase 2: kesiapan & profil
+
+#[derive(Serialize)]
+struct ReadinessView {
+    /// ready | local_only | not_ready
+    summary: String,
+    items: Vec<ReadinessItem>,
+}
+
+/// Checklist kesiapan satu layar dari pemeriksaan nyata: mesin
+/// mic, FFmpeg tervalidasi, tujuan ikut disiarkan + rahasia
+/// tersimpan, ruang disk folder rekaman, dan jangkauan jaringan
+/// ke tujuan (probe TCP tanpa kredensial, tanpa membuka
+/// stream). Async agar probe jaringan tidak membekukan UI.
+#[tauri::command]
+async fn readiness_check(app: AppHandle) -> Result<ReadinessView, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let engine = match state.engine.lock() {
+            Ok(guard) => guard.as_ref().map(|e| e.status()).unwrap_or_default(),
+            Err(_) => EngineStatus::default(),
+        };
+        let settings = state.broadcast.store.settings();
+        let (recordings_dir, custom_dir) =
+            effective_recordings_dir(settings.recordings_dir.as_deref());
+        let destinations: Vec<DestinationFact> = settings
+            .destinations
+            .iter()
+            .map(|d| DestinationFact::from_destination(d, state.broadcast.store.has_secret(&d.id)))
+            .collect();
+        let ctx = ReadinessContext {
+            mic_monitoring: engine.monitoring,
+            mic_device: engine.device_name.clone(),
+            mic_format: engine.format.clone(),
+            mic_stalled: engine.mic_stalled,
+            mic_error: engine.error.clone(),
+            ffmpeg: ffmpeg_status(),
+            recording_format: settings.recording_format,
+            destinations,
+            disk_free_bytes: disk_free_bytes(&recordings_dir),
+            disk_folder_problem: if custom_dir {
+                recordings_dir_problem(&recordings_dir).map(str::to_string)
+            } else {
+                None
+            },
+            sample_rate: engine.sample_rate.unwrap_or(48000),
+            channels: engine.channels.unwrap_or(2),
+            internet: Some(probe_internet(&settings.destinations)),
+        };
+        let items = evaluate_readiness(&ctx);
+        ReadinessView {
+            summary: readiness_summary(&items).to_string(),
+            items,
+        }
+    })
+    .await
+    .map_err(|e| format!("checklist kesiapan gagal dijalankan: {e}"))
+}
+
+/// Uji koneksi satu tujuan tanpa live dan tanpa merekam. Hanya
+/// keberadaan rahasia di brankas yang diperiksa; nilainya tidak
+/// dibaca dan tidak dikirim, jadi kredensial dilaporkan jujur
+/// tidak bisa dipastikan kecuali tujuan sedang live.
+#[tauri::command]
+async fn test_destination_connection(
+    app: AppHandle,
+    id: String,
+) -> Result<DestinationTest, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let dest = state
+            .broadcast
+            .store
+            .settings()
+            .destinations
+            .into_iter()
+            .find(|d| d.id == id)
+            .ok_or_else(|| "tujuan siaran tidak ditemukan".to_string())?;
+        let running_state = state
+            .broadcast
+            .statuses()
+            .into_iter()
+            .find(|st| st.key == id)
+            .map(|st| st.state);
+        Ok(test_destination(
+            &dest,
+            state.broadcast.store.has_secret(&id),
+            running_state.as_deref(),
+        ))
+    })
+    .await
+    .map_err(|e| format!("uji koneksi gagal dijalankan: {e}"))?
+}
+
+/// Ekspor profil operator (tujuan tanpa rahasia + format
+/// rekaman) sebagai JSON untuk dipindah ke laptop lain.
+#[tauri::command]
+fn export_profile(state: State<'_, AppState>) -> Result<String, String> {
+    state.broadcast.store.export_profile()
+}
+
+/// Impor profil hasil ekspor Kalam. Tujuan impor ber-id baru
+/// tanpa rahasia; kolom rahasia di berkas diabaikan dan
+/// dilaporkan. Mengembalikan ringkasan + pengaturan terbaru.
+#[derive(Serialize)]
+struct ProfileImportView {
+    summary: app_core::broadcast::ProfileImportSummary,
+    settings: SettingsView,
+}
+
+#[tauri::command]
+fn import_profile(state: State<'_, AppState>, text: String) -> Result<ProfileImportView, String> {
+    let summary = state.broadcast.store.import_profile(&text)?;
+    Ok(ProfileImportView {
+        summary,
+        settings: settings_view(&state),
+    })
+}
+
 // ------------------------------------------------------------ update
 
 #[tauri::command]
@@ -1203,6 +1326,10 @@ pub fn run() {
             transcript_save_note,
             transcript_export_txt,
             transcript_run,
+            readiness_check,
+            test_destination_connection,
+            export_profile,
+            import_profile,
             check_for_update,
             open_external_url
         ])

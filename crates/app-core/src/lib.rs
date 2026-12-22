@@ -27,6 +27,7 @@ use broadcast::hidden_command;
 
 pub mod broadcast;
 pub mod editor;
+pub mod readiness;
 pub mod transcript;
 use broadcast::{AudioChunk, AudioHub};
 
@@ -110,6 +111,54 @@ pub struct LevelEvent {
     pub clipping: bool,
 }
 
+/// Akumulator loudness perkiraan: energi RMS potongan audio di
+/// atas gerbang hening (-50 dBFS) dirata-rata, lalu dikurangi
+/// offset BS.1770 0,691. Tanpa filter-K, jadi hasilnya
+/// pendekatan untuk memeriksa level bicara operator (terlalu
+/// pelan / pas / terlalu keras), bukan pengukuran LUFS resmi
+/// untuk siaran. Hening antar kalimat tidak mengencerkan nilai.
+#[derive(Debug, Clone, Default)]
+pub struct LoudnessAccumulator {
+    energy_sum: f64,
+    gated_samples: u64,
+}
+
+impl LoudnessAccumulator {
+    /// Gerbang hening: potongan dengan RMS di bawah ini dianggap
+    /// jeda, tidak masuk hitungan.
+    pub const GATE_RMS: f32 = 0.003_162_3; // -50 dBFS
+
+    pub fn add_chunk(&mut self, rms: f32, sample_count: usize) {
+        if rms >= Self::GATE_RMS && sample_count > 0 {
+            self.energy_sum += (rms as f64).powi(2) * sample_count as f64;
+            self.gated_samples += sample_count as u64;
+        }
+    }
+
+    pub fn reset(&mut self) {
+        self.energy_sum = 0.0;
+        self.gated_samples = 0;
+    }
+
+    /// Perkiraan LUFS terintegrasi, None bila belum ada audio
+    /// bergerbang.
+    pub fn approx_lufs(&self) -> Option<f32> {
+        if self.gated_samples == 0 {
+            return None;
+        }
+        let mean_square = self.energy_sum / self.gated_samples as f64;
+        if mean_square <= 0.0 {
+            return None;
+        }
+        Some((10.0 * mean_square.log10() - 0.691) as f32)
+    }
+
+    pub fn gated_seconds(&self, sample_rate: u32, channels: u16) -> f64 {
+        let per_second = (sample_rate.max(1) as u64) * (channels.max(1) as u64);
+        self.gated_samples as f64 / per_second as f64
+    }
+}
+
 /// Keadaan rekaman yang sedang berjalan.
 #[derive(Debug, Clone, Serialize)]
 pub struct RecordingStatus {
@@ -180,6 +229,15 @@ pub struct EngineStatus {
     pub mic_stalled: bool,
     /// Detik sejak potongan audio terakhir tiba.
     pub mic_silent_seconds: f64,
+    /// Perkiraan loudness terintegrasi sesi (LUFS pendekatan dari
+    /// RMS bergerbang, tanpa filter-K BS.1770 — bukan meter LUFS
+    /// resmi). Direset saat rekaman dimulai; sebelum live bisa
+    /// dipakai memeriksa level bicara. None bila belum ada audio
+    /// di atas gerbang hening.
+    pub loudness_approx_lufs: Option<f32>,
+    /// Detik audio di atas gerbang hening yang masuk hitungan
+    /// loudness perkiraan.
+    pub loudness_gated_seconds: f64,
 }
 
 impl Default for EngineStatus {
@@ -198,6 +256,8 @@ impl Default for EngineStatus {
             disk_warning: None,
             mic_stalled: false,
             mic_silent_seconds: 0.0,
+            loudness_approx_lufs: None,
+            loudness_gated_seconds: 0.0,
         }
     }
 }
@@ -1000,6 +1060,9 @@ fn run_engine<F>(
     let mut gain_db = 0.0f32;
     let mut recording: Option<ActiveRecording> = None;
     let mut agg_peak = 0.0f32;
+    // Loudness perkiraan sesi (phase 2): direset saat rekaman
+    // dimulai, sebelum itu mengukur level bicara pemeriksaan.
+    let mut loudness = LoudnessAccumulator::default();
     let mut agg_rms_sq = 0.0f64;
     let mut agg_count = 0usize;
     let mut last_level_emit = Instant::now();
@@ -1052,6 +1115,9 @@ fn run_engine<F>(
                             st
                         })
                     };
+                    if result.is_ok() {
+                        loudness.reset();
+                    }
                     if let Err(e) = &result {
                         if recording.is_none() {
                             note_recording_failure(&status, e);
@@ -1112,6 +1178,7 @@ fn run_engine<F>(
                     chunk.iter().map(|s| s * gain).collect()
                 };
                 let level = level_of(&scaled);
+                loudness.add_chunk(level.rms, scaled.len());
                 agg_peak = agg_peak.max(level.peak);
                 agg_rms_sq += (level.rms as f64).powi(2) * scaled.len() as f64;
                 agg_count += scaled.len();
@@ -1161,6 +1228,10 @@ fn run_engine<F>(
         }
 
         if last_status_sync.elapsed() >= Duration::from_millis(250) {
+            if let Ok(mut s) = status.lock() {
+                s.loudness_approx_lufs = loudness.approx_lufs();
+                s.loudness_gated_seconds = loudness.gated_seconds(sample_rate, channels);
+            }
             // Mic stall tanpa galat stream: tidak ada potongan
             // audio >3 detik (masa tenggang awal 3 detik).
             // Peringatan tampil; rekaman dihentikan jujur pada
@@ -2754,5 +2825,25 @@ mod tests {
         assert!(name_a.ends_with("_kajian-ahad.wav"));
         finalize_recording(b, 0).unwrap();
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn loudness_perkiraan_bergerbang_hening() {
+        let mut acc = LoudnessAccumulator::default();
+        assert_eq!(acc.approx_lufs(), None);
+        // Hening di bawah gerbang tidak masuk hitungan.
+        acc.add_chunk(0.001, 48000);
+        assert_eq!(acc.approx_lufs(), None);
+        // RMS tetap 0,1 (-20 dBFS) satu detik stereo 48 kHz:
+        // perkiraan -20 - 0,691 = -20,69 LUFS.
+        acc.add_chunk(0.1, 96000);
+        let lufs = acc.approx_lufs().unwrap();
+        assert!((lufs - (-20.691)).abs() < 0.01, "{lufs}");
+        assert!((acc.gated_seconds(48000, 2) - 1.0).abs() < 0.001);
+        // Jeda hening sesudahnya tidak mengencerkan nilai.
+        acc.add_chunk(0.0, 96000 * 10);
+        assert!((acc.approx_lufs().unwrap() - lufs).abs() < 0.001);
+        acc.reset();
+        assert_eq!(acc.approx_lufs(), None);
     }
 }

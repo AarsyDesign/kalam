@@ -13,7 +13,79 @@ tanggalnya, dan catatan rilis GitHub diambil dari bagian tersebut.
 
 ## [Belum Dirilis]
 
-Kalam v0.3.3 (phase 1 optimasi, belum dirilis publik): keandalan
+## [0.3.4] - 2026-12-22
+
+Kalam v0.3.4 (phase 2 optimasi): kemudahan operator.
+Checklist kesiapan satu layar, uji koneksi tujuan tanpa live,
+modal update lebih detail, dan panduan operator satu halaman.
+
+### Ditambahkan
+
+- Checklist kesiapan satu layar di halaman Live & Rekam:
+  mikrofon, FFmpeg, tujuan siaran, disk, dan internet, semua
+  dari pemeriksaan nyata (keadaan mesin mic, FFmpeg
+  tervalidasi, tujuan ikut disiarkan beserta rahasia
+  tersimpan, ruang disk folder rekaman, dan jangkauan TCP
+  server tujuan). Baris gagal menampilkan sebab dan langkah
+  perbaikan dalam bahasa Indonesia dan Arab. Baris kuning
+  berarti rekaman lokal siap tetapi siaran mungkin belum.
+- Uji Koneksi pada kartu tujuan di Pengaturan: memeriksa
+  jangkauan server (TCP, halaman status Icecast/Shoutcast
+  tanpa kredensial, jabat tangan RTMP tanpa publish) tanpa
+  membuka stream publik dan tanpa merekam. Hasil jujur:
+  berhasil (tujuan sedang live), gagal, atau tidak bisa
+  dipastikan — kata sandi source dan Stream Key tidak dikirim
+  untuk uji ini, jadi hanya terbukti saat siaran berhasil
+  terhubung. Nilai rahasia tidak pernah dibaca untuk uji.
+- Modal update lebih detail: versi sekarang ke versi
+  terbaru, catatan ringkas, tanggal rilis, ukuran unduhan
+  bila manifest mencantumkannya (bila tidak, dikatakan tidak
+  tercantum), riwayat versi sebelumnya dari manifest, dan
+  riwayat versi yang pernah ditunda operator. Tidak ada yang
+  diunduh atau dipasang diam-diam; unduhan tetap dibuka di
+  browser atas klik operator.
+- Panduan operator satu halaman: urutan live, urutan
+  berhenti, troubleshooting umum (mic tidak terbaca, FFmpeg
+  belum ada, disk penuh, koneksi putus, clipping, tujuan
+  ditolak, update), dan catatan keamanan. Bahasa Indonesia
+  dan Arab RTL.
+- Sambung ulang otomatis terkonfigurasi per tujuan: bawaan
+  protokol, mati, maksimal 3/5/10 kali berurutan, atau terus
+  tanpa batas. Hitungan berurutan sejak live stabil terakhir;
+  rekaman lokal tidak pernah ikut berhenti.
+- Perkiraan loudness sesi di halaman Live: pendekatan LUFS
+  dari RMS bergerbang hening (tanpa filter-K, bukan meter
+  LUFS resmi) dengan petunjuk level bicara, untuk memeriksa
+  gain sebelum dan selama kajian.
+- Pemulihan draft: judul, pemateri, dan gain tersimpan lokal
+  dan dipulihkan saat Kalam dibuka lagi (maksimal 24 jam);
+  penanda bab selama rekaman juga didraftkan sebagai cadangan
+  penanda sesi. Tidak ada yang dikirim ke mana pun.
+- Ekspor/impor profil operator: tujuan siaran dan format
+  rekaman bisa dipindah ke laptop lain sebagai JSON.
+  Ekspor tidak pernah membawa kata sandi atau Stream Key;
+  impor memberi id baru tanpa rahasia, mengabaikan dan
+  melaporkan kolom rahasia apa pun di berkas, dan melewati
+  tujuan yang sama persis. Operator wajib mengisi ulang
+  rahasia tiap tujuan sesudah impor, dengan peringatan bahwa
+  berkas profil berisi alamat server tujuan.
+
+### Catatan
+
+- Pencegah sleep (wake-lock) sudah ada sejak phase 1
+  v0.3.3 dan tetap berlaku selama rekaman atau siaran.
+- Preset DSP "Kajian" (kompresor/limiter otomatis) ditunda:
+  mengubah karakter suara tanpa uji A/B lapangan dengan mic
+  dan akustik pondok sungguhan berisiko menurunkan kualitas
+  rekaman utama. Perkiraan loudness dan indikator clipping
+  membantu operator mengatur gain manual lebih dulu.
+- ShawtLive hanya contoh referensi ide; tidak diintegrasikan
+  dan tidak ada kode GPL yang disalin. Kalam tetap MIT tanpa
+  telemetri, dan rahasia tetap di brankas sistem.
+
+## [0.3.3] - 2026-12-22
+
+Kalam v0.3.3 (phase 1 optimasi): keandalan
 sesi live. Laptop tidak tidur di tengah kajian, menutup aplikasi
 saat sesi berjalan meminta konfirmasi, penanda bab tersimpan
 selama rekaman, dan peringatan disk, mikrofon, serta clipping

@@ -184,6 +184,15 @@ pub struct Destination {
     #[serde(default)]
     pub poster_path: String,
     pub bitrate_kbps: u32,
+    /// Batas menyambung ulang otomatis pilihan operator.
+    /// `None` = bawaan protokol (Icecast/Shoutcast terus mencoba
+    /// dengan backoff, RTMP maksimal 5 kali berurutan).
+    /// `Some(0)` = mati, `Some(999)` = terus tanpa batas,
+    /// `Some(n)` = maksimal n kali berurutan sejak live stabil
+    /// terakhir. Berkas pengaturan lama tanpa kolom ini terbaca
+    /// sebagai bawaan protokol.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reconnect_max_retries: Option<u32>,
 }
 
 impl Destination {
@@ -193,6 +202,14 @@ impl Destination {
         }
         if ![32, 48, 64, 96, 128, 160, 192].contains(&self.bitrate_kbps) {
             return Err("bitrate pilih 32, 48, 64, 96, 128, 160, atau 192 kbps".to_string());
+        }
+        if let Some(n) = self.reconnect_max_retries {
+            if n > 999 {
+                return Err(
+                    "batas menyambung ulang maksimal 999 (999 berarti terus tanpa batas)"
+                        .to_string(),
+                );
+            }
         }
         match self.protocol {
             Protocol::Icecast | Protocol::Shoutcast => {
@@ -329,6 +346,7 @@ impl AppSettings {
                     } else {
                         old.bitrate_kbps
                     },
+                    reconnect_max_retries: None,
                 });
                 changed = true;
             }
@@ -359,6 +377,7 @@ impl AppSettings {
                 } else {
                     old.audio_bitrate_kbps
                 },
+                reconnect_max_retries: None,
             });
             changed = true;
         }
@@ -634,6 +653,155 @@ impl SettingsStore {
             .flatten()
             .map(|v| !v.is_empty())
             .unwrap_or(false)
+    }
+
+    /// Ekspor profil operator sebagai JSON yang bisa dipindah ke
+    /// laptop lain: tujuan siaran (tanpa rahasia apa pun) dan
+    /// format rekaman. Kata sandi/Stream Key TIDAK pernah ikut:
+    /// rahasia hanya hidup di brankas sistem dan harus diisi
+    /// ulang manual di laptop tujuan. Folder rekaman juga tidak
+    /// ikut karena jalurnya khas laptop asal.
+    pub fn export_profile(&self) -> Result<String, String> {
+        let settings = self.settings();
+        let profile = OperatorProfile {
+            kalam_profile: 1,
+            recording_format: settings.recording_format,
+            destinations: settings
+                .destinations
+                .into_iter()
+                .map(|mut d| {
+                    // Id khas laptop asal tidak dibawa; impor selalu
+                    // memberi id baru agar tidak mewarisi rahasia
+                    // tujuan lain yang kebetulan ber-id sama.
+                    d.id = String::new();
+                    d
+                })
+                .collect(),
+        };
+        serde_json::to_string_pretty(&profile).map_err(|e| format!("profil gagal disusun: {e}"))
+    }
+
+    /// Impor profil hasil ekspor Kalam. Tujuan yang diimpor
+    /// selalu ber-id baru dan tanpa rahasia: operator wajib
+    /// mengisi kata sandi/Stream Key tiap tujuan sesudah impor.
+    /// Kolom rahasia apa pun di berkas impor (password, secret,
+    /// stream_key, dan sejenisnya) diabaikan dan dilaporkan,
+    /// tidak pernah disimpan. Tujuan yang sama persis dengan
+    /// yang sudah ada dilewati agar impor ulang tidak menggandakan.
+    pub fn import_profile(&self, text: &str) -> Result<ProfileImportSummary, String> {
+        if text.len() > 256 * 1024 {
+            return Err("berkas profil terlalu besar (maksimal 256 KB)".to_string());
+        }
+        let raw: serde_json::Value = serde_json::from_str(text)
+            .map_err(|e| format!("profil tidak terbaca sebagai JSON Kalam: {e}"))?;
+        let mut ignored_secret_fields = 0usize;
+        count_secret_fields(&raw, &mut ignored_secret_fields);
+        let profile: OperatorProfile = serde_json::from_value(raw)
+            .map_err(|e| format!("profil tidak sesuai format Kalam: {e}"))?;
+        if profile.kalam_profile != 1 {
+            return Err(format!(
+                "versi profil {} belum didukung Kalam ini",
+                profile.kalam_profile
+            ));
+        }
+        if profile.destinations.len() > 50 {
+            return Err("profil berisi lebih dari 50 tujuan; impor dibatalkan".to_string());
+        }
+        let existing = self.settings().destinations;
+        let mut summary = ProfileImportSummary {
+            imported: Vec::new(),
+            skipped: Vec::new(),
+            ignored_secret_fields,
+            recording_format_applied: false,
+        };
+        for mut dest in profile.destinations {
+            if let Err(e) = dest.validate() {
+                summary.skipped.push(format!("{}: {e}", dest.name.trim()));
+                continue;
+            }
+            let duplicate = existing.iter().any(|d| {
+                d.protocol == dest.protocol
+                    && d.name.trim().eq_ignore_ascii_case(dest.name.trim())
+                    && d.host.trim().eq_ignore_ascii_case(dest.host.trim())
+                    && d.port == dest.port
+                    && d.server_url.trim() == dest.server_url.trim()
+            });
+            if duplicate {
+                summary.skipped.push(format!(
+                    "{}: tujuan yang sama sudah ada, dilewati",
+                    dest.name.trim()
+                ));
+                continue;
+            }
+            dest.id = String::new();
+            // Tanpa rahasia: save_destination dengan secret None
+            // tidak menyentuh brankas sama sekali.
+            match self.save_destination(dest, None) {
+                Ok(saved) => summary.imported.push(saved.name),
+                Err(e) => summary.skipped.push(e),
+            }
+        }
+        self.set_recording_format(profile.recording_format)?;
+        summary.recording_format_applied = true;
+        Ok(summary)
+    }
+}
+
+/// Profil operator yang bisa diekspor/diimpor. Sengaja tidak ada
+/// kolom rahasia di struktur ini: kata sandi dan Stream Key
+/// tidak pernah masuk berkas profil.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct OperatorProfile {
+    pub kalam_profile: u32,
+    #[serde(default)]
+    pub recording_format: crate::RecordingFormat,
+    #[serde(default)]
+    pub destinations: Vec<Destination>,
+}
+
+/// Hasil impor profil untuk dilaporkan jujur ke operator.
+#[derive(Debug, Clone, Serialize)]
+pub struct ProfileImportSummary {
+    /// Nama tujuan yang berhasil diimpor (tanpa rahasia).
+    pub imported: Vec<String>,
+    /// Tujuan yang dilewati beserta alasannya.
+    pub skipped: Vec<String>,
+    /// Jumlah kolom berbau rahasia di berkas impor yang diabaikan
+    /// dan tidak disimpan.
+    pub ignored_secret_fields: usize,
+    pub recording_format_applied: bool,
+}
+
+/// Hitung kolom bernama rahasia di JSON impor (rekursif) agar
+/// operator tahu berkasnya membawa rahasia yang diabaikan Kalam.
+/// Nilainya tidak pernah dibaca atau disimpan.
+fn count_secret_fields(value: &serde_json::Value, count: &mut usize) {
+    const SECRET_KEYS: [&str; 8] = [
+        "password",
+        "secret",
+        "stream_key",
+        "streamkey",
+        "kata_sandi",
+        "token",
+        "api_key",
+        "credential",
+    ];
+    match value {
+        serde_json::Value::Object(map) => {
+            for (key, inner) in map {
+                let lower = key.to_ascii_lowercase();
+                if SECRET_KEYS.iter().any(|k| lower.contains(k)) {
+                    *count += 1;
+                }
+                count_secret_fields(inner, count);
+            }
+        }
+        serde_json::Value::Array(items) => {
+            for item in items {
+                count_secret_fields(item, count);
+            }
+        }
+        _ => {}
     }
 }
 
@@ -1512,6 +1680,20 @@ impl Worker {
     }
 }
 
+/// Batas menyambung ulang efektif satu tujuan dari pilihan
+/// operator. `None` hasil = terus mencoba (kegagalan ambigu
+/// tetap dibatasi `BOUNDED_RETRY_LIMIT` di `decide_retry`).
+pub fn effective_max_retries(dest: &Destination) -> Option<u64> {
+    match dest.reconnect_max_retries {
+        None => match dest.protocol {
+            Protocol::Rtmp => Some(RTMP_MAX_RETRIES),
+            _ => None,
+        },
+        Some(999) => None,
+        Some(n) => Some(n as u64),
+    }
+}
+
 fn backoff(attempt: u64) -> Duration {
     match attempt {
         0 => Duration::from_secs(2),
@@ -2036,7 +2218,7 @@ fn icecast_worker(
         &statuses,
         &stop,
         generation,
-        None,
+        effective_max_retries(&dest),
         connecting,
         || {
             icecast_session(
@@ -2174,7 +2356,7 @@ fn shoutcast_worker(
         &statuses,
         &stop,
         generation,
-        None,
+        effective_max_retries(&dest),
         connecting,
         || {
             shoutcast_session(
@@ -2387,7 +2569,7 @@ fn rtmp_worker(
         &statuses,
         &stop,
         generation,
-        Some(RTMP_MAX_RETRIES),
+        effective_max_retries(&dest),
         connecting,
         || {
             rtmp_session(
@@ -3113,6 +3295,16 @@ pub fn base64_decode(input: &str) -> Result<Vec<u8>, String> {
 
 // ---------------------------------------------------------------- pemeriksa update
 
+/// Satu entri riwayat rilis dari manifest update (versi
+/// sebelumnya beserta catatan ringkasnya), untuk modal update
+/// detail. Manifest lama tanpa riwayat terbaca kosong.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UpdateHistoryEntry {
+    pub version: String,
+    #[serde(default)]
+    pub notes: Option<String>,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct UpdateCheck {
     pub current_version: String,
@@ -3123,6 +3315,14 @@ pub struct UpdateCheck {
     pub download_url: Option<String>,
     pub has_signature: bool,
     pub detail: String,
+    /// Ukuran unduhan paket (byte) bila manifest mencantumkannya
+    /// (`size_bytes` per platform). `None` = tidak tercantum;
+    /// UI wajib bilang begitu, bukan mengarang angka.
+    pub download_size_bytes: Option<u64>,
+    /// Tanggal rilis dari manifest (`pub_date`), apa adanya.
+    pub pub_date: Option<String>,
+    /// Riwayat versi sebelumnya dari manifest, bila ada.
+    pub history: Vec<UpdateHistoryEntry>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -3130,6 +3330,10 @@ struct UpdateManifest {
     version: String,
     #[serde(default)]
     notes: Option<String>,
+    #[serde(default)]
+    pub_date: Option<String>,
+    #[serde(default)]
+    history: Vec<UpdateHistoryEntry>,
     #[serde(default)]
     platforms: HashMap<String, UpdatePlatform>,
 }
@@ -3139,6 +3343,10 @@ struct UpdatePlatform {
     url: String,
     #[serde(default)]
     signature: Option<String>,
+    /// Ukuran paket unduhan dalam byte, bila rilis
+    /// mencantumkannya. Manifest lama tanpa kolom ini tetap sah.
+    #[serde(default)]
+    size_bytes: Option<u64>,
 }
 
 pub fn parse_version(v: &str) -> Option<(u64, u64, u64)> {
@@ -3164,15 +3372,16 @@ pub fn evaluate_manifest(
         .platforms
         .get("windows-x86_64")
         .or_else(|| manifest.platforms.values().next());
-    let (download_url, has_signature) = match platform {
+    let (download_url, has_signature, download_size_bytes) = match platform {
         Some(p) => (
             Some(p.url.clone()),
             p.signature
                 .as_deref()
                 .map(|s| !s.trim().is_empty())
                 .unwrap_or(false),
+            p.size_bytes.filter(|n| *n > 0),
         ),
-        None => (None, false),
+        None => (None, false, None),
     };
     if latest > current {
         Ok(UpdateCheck {
@@ -3182,6 +3391,9 @@ pub fn evaluate_manifest(
             notes: manifest.notes,
             download_url,
             has_signature,
+            download_size_bytes,
+            pub_date: manifest.pub_date,
+            history: manifest.history,
             detail: format!(
                 "Versi baru {} tersedia. Tekan Unduh Versi Baru untuk mengunduhnya.",
                 manifest.version
@@ -3195,6 +3407,9 @@ pub fn evaluate_manifest(
             notes: manifest.notes,
             download_url: None,
             has_signature,
+            download_size_bytes: None,
+            pub_date: manifest.pub_date,
+            history: manifest.history,
             detail: "Kamu sudah memakai versi terbaru.".to_string(),
         })
     }
@@ -3222,6 +3437,9 @@ pub fn check_update(current_version: &str) -> UpdateCheck {
                     notes: None,
                     download_url: None,
                     has_signature: false,
+                    download_size_bytes: None,
+                    pub_date: None,
+                    history: Vec::new(),
                     detail: e,
                 },
             },
@@ -3232,6 +3450,9 @@ pub fn check_update(current_version: &str) -> UpdateCheck {
                 notes: None,
                 download_url: None,
                 has_signature: false,
+                download_size_bytes: None,
+                pub_date: None,
+                history: Vec::new(),
                 detail: format!("data update gagal dibaca: {e}"),
             },
         },
@@ -3242,6 +3463,9 @@ pub fn check_update(current_version: &str) -> UpdateCheck {
             notes: None,
             download_url: None,
             has_signature: false,
+            download_size_bytes: None,
+            pub_date: None,
+            history: Vec::new(),
             detail: "Belum ada rilis update yang bisa diperiksa dari aplikasi.".to_string(),
         },
         Err(e) => UpdateCheck {
@@ -3251,6 +3475,9 @@ pub fn check_update(current_version: &str) -> UpdateCheck {
             notes: None,
             download_url: None,
             has_signature: false,
+            download_size_bytes: None,
+            pub_date: None,
+            history: Vec::new(),
             detail: format!(
                 "Pemeriksaan update gagal: {e}. Periksa koneksi internet lalu coba lagi."
             ),
@@ -3293,6 +3520,7 @@ mod tests {
             server_url: String::new(),
             poster_path: String::new(),
             bitrate_kbps: 96,
+            reconnect_max_retries: None,
         }
     }
 
@@ -3317,6 +3545,7 @@ mod tests {
                     server_url: "rtmps://dc4-1.rtmp.t.me/s/".into(),
                     poster_path: String::new(),
                     bitrate_kbps: 128,
+                    reconnect_max_retries: None,
                 },
                 Some("stream-key-uji"),
             )
@@ -3729,6 +3958,7 @@ mod tests {
             server_url: String::new(),
             poster_path: String::new(),
             bitrate_kbps: 96,
+            reconnect_max_retries: None,
         };
         let worker_hub = hub.clone();
         let worker_statuses = statuses.clone();
@@ -3864,6 +4094,7 @@ mod tests {
             server_url: String::new(),
             poster_path: String::new(),
             bitrate_kbps: 32,
+            reconnect_max_retries: None,
         };
         let worker_hub = hub.clone();
         let worker_statuses = statuses.clone();
@@ -4111,6 +4342,7 @@ mod tests {
             server_url: "rtmps://dc4-1.rtmp.t.me/s/".into(),
             poster_path: "/tidak/ada/poster-uji.jpg".into(),
             bitrate_kbps: 128,
+            reconnect_max_retries: None,
         }
     }
 
@@ -4211,6 +4443,7 @@ mod tests {
                     server_url: "srt://server.contoh.id:9000".into(),
                     poster_path: String::new(),
                     bitrate_kbps: 128,
+                    reconnect_max_retries: None,
                 },
                 Some("rahasia-uji"),
             )
@@ -4268,6 +4501,7 @@ mod tests {
                 server_url: String::new(),
                 poster_path: String::new(),
                 bitrate_kbps: 96,
+                reconnect_max_retries: None,
             };
             let worker = {
                 let hub = hub.clone();
@@ -4349,6 +4583,7 @@ mod tests {
             server_url: "rtmp://127.0.0.1/live".into(),
             poster_path: poster.to_string_lossy().into_owned(),
             bitrate_kbps: 128,
+            reconnect_max_retries: None,
         };
         let worker = {
             let hub = hub.clone();
@@ -4454,5 +4689,141 @@ mod tests {
         assert_eq!(same.state, "up_to_date");
         assert_eq!(parse_version("v1.2.3"), Some((1, 2, 3)));
         assert!(evaluate_manifest("0.2.0", "bukan json").is_err());
+    }
+
+    #[test]
+    fn reconnect_terkonfigurasi_dari_pilihan_operator() {
+        let mut dest = dest_icecast();
+        // Bawaan protokol: Icecast terus, RTMP maksimal 5.
+        assert_eq!(effective_max_retries(&dest), None);
+        dest.protocol = Protocol::Rtmp;
+        assert_eq!(effective_max_retries(&dest), Some(5));
+        // Pilihan operator menimpa bawaan.
+        dest.reconnect_max_retries = Some(0);
+        assert_eq!(effective_max_retries(&dest), Some(0));
+        dest.reconnect_max_retries = Some(3);
+        assert_eq!(effective_max_retries(&dest), Some(3));
+        dest.reconnect_max_retries = Some(999);
+        assert_eq!(effective_max_retries(&dest), None);
+        // Mati berarti kegagalan pertama langsung berhenti jujur.
+        let failure = RetryFailure::new("putus".into());
+        assert!(matches!(
+            decide_retry(0, 0, &failure, Some(0)),
+            RetryDecision::GiveUp { .. }
+        ));
+        // Pengaturan lama tanpa kolom terbaca bawaan; pilihan
+        // tersimpan dan terbaca ulang.
+        let lama: Destination = serde_json::from_str(
+            r#"{"id":"x","name":"Radio","protocol":"icecast","host":"radio.contoh.id","port":8005,"username":"dj","bitrate_kbps":96}"#,
+        )
+        .unwrap();
+        assert_eq!(lama.reconnect_max_retries, None);
+        let store = temp_store("reconnect");
+        let mut baru = dest_icecast();
+        baru.reconnect_max_retries = Some(10);
+        let saved = store.save_destination(baru, None).unwrap();
+        assert_eq!(saved.reconnect_max_retries, Some(10));
+        let reopened =
+            SettingsStore::new(store.path.clone(), Arc::new(MemorySecretStore::default()));
+        assert_eq!(
+            reopened.settings().destinations[0].reconnect_max_retries,
+            Some(10)
+        );
+        // Di luar batas ditolak jujur.
+        let mut ngawur = dest_icecast();
+        ngawur.reconnect_max_retries = Some(1000);
+        assert!(ngawur.validate().is_err());
+    }
+
+    #[test]
+    fn profil_ekspor_tanpa_rahasia_impor_id_baru() {
+        let store = temp_store("profil-ekspor");
+        let radio = store
+            .save_destination(dest_icecast(), Some("kata-sandi-uji"))
+            .unwrap();
+        let exported = store.export_profile().unwrap();
+        assert!(!exported.contains("kata-sandi-uji"), "{exported}");
+        assert!(!exported.contains(&radio.id), "{exported}");
+        assert!(exported.contains("Radio Pondok"));
+
+        // Impor ke toko lain: id baru, tanpa rahasia, format ikut.
+        let tujuan = temp_store("profil-impor");
+        let summary = tujuan.import_profile(&exported).unwrap();
+        assert_eq!(summary.imported, vec!["Radio Pondok".to_string()]);
+        assert!(summary.skipped.is_empty(), "{summary:?}");
+        let imported = &tujuan.settings().destinations[0];
+        assert_ne!(imported.id, radio.id);
+        assert!(!tujuan.has_secret(&imported.id));
+
+        // Impor ulang berkas yang sama tidak menggandakan.
+        let again = tujuan.import_profile(&exported).unwrap();
+        assert!(again.imported.is_empty());
+        assert_eq!(again.skipped.len(), 1);
+        assert_eq!(tujuan.settings().destinations.len(), 1);
+
+        // Berkas yang menyelundupkan rahasia: diabaikan dan
+        // dilaporkan, nilainya tidak pernah disimpan.
+        let jahat = r#"{"kalam_profile":1,"recording_format":"wav","destinations":[
+            {"id":"dest-icecast-1","name":"Radio Selundupan","protocol":"icecast",
+             "host":"radio.contoh.id","port":8005,"mount":"/","username":"dj",
+             "bitrate_kbps":96,"password":"jangan-disimpan","stream_key":"juga-jangan"}
+        ]}"#;
+        let summary = tujuan.import_profile(jahat).unwrap();
+        assert_eq!(summary.ignored_secret_fields, 2);
+        let selundupan = tujuan
+            .settings()
+            .destinations
+            .into_iter()
+            .find(|d| d.name == "Radio Selundupan")
+            .unwrap();
+        assert_ne!(selundupan.id, "dest-icecast-1");
+        assert!(!tujuan.has_secret(&selundupan.id));
+        let text = fs::read_to_string(&tujuan.path).unwrap();
+        assert!(!text.contains("jangan-disimpan"));
+        assert!(!text.contains("juga-jangan"));
+        assert_eq!(
+            tujuan.settings().recording_format,
+            crate::RecordingFormat::Wav
+        );
+
+        // Profil rusak / versi tak dikenal ditolak utuh.
+        assert!(tujuan.import_profile("bukan json").is_err());
+        assert!(tujuan
+            .import_profile(r#"{"kalam_profile":99,"destinations":[]}"#)
+            .is_err());
+    }
+
+    #[test]
+    fn manifest_update_detail_ukuran_dan_riwayat() {
+        let manifest = r#"{
+            "version": "0.3.4",
+            "notes": "Checklist kesiapan dan panduan operator",
+            "pub_date": "2026-12-22T00:00:00Z",
+            "history": [
+                {"version": "0.3.3", "notes": "Keandalan sesi live"},
+                {"version": "0.3.2", "notes": "Pemberitahuan update"}
+            ],
+            "platforms": {
+                "windows-x86_64": {
+                    "url": "https://github.com/AarsyDesign/kalam/releases/download/v0.3.4/Kalam_0.3.4_x64-setup.exe",
+                    "size_bytes": 40123456
+                }
+            }
+        }"#;
+        let check = evaluate_manifest("0.3.3", manifest).unwrap();
+        assert_eq!(check.state, "available");
+        assert_eq!(check.current_version, "0.3.3");
+        assert_eq!(check.latest_version.as_deref(), Some("0.3.4"));
+        assert_eq!(check.download_size_bytes, Some(40123456));
+        assert_eq!(check.pub_date.as_deref(), Some("2026-12-22T00:00:00Z"));
+        assert_eq!(check.history.len(), 2);
+        assert_eq!(check.history[0].version, "0.3.3");
+
+        // Manifest lama tanpa ukuran/riwayat tetap sah dan jujur
+        // kosong, bukan angka karangan.
+        let lama = r#"{"version":"0.3.4","platforms":{"windows-x86_64":{"url":"https://contoh.id/x.exe"}}}"#;
+        let check = evaluate_manifest("0.3.3", lama).unwrap();
+        assert_eq!(check.download_size_bytes, None);
+        assert!(check.history.is_empty());
     }
 }

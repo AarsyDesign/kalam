@@ -7,6 +7,35 @@ bila ada versi baru. **Tidak ada yang diunduh atau dipasang
 tanpa klik operator.** Bila versi baru ada, tombol unduh muncul
 dan membuka alamat paket di manifest.
 
+## Isi manifest latest.json
+
+Manifest yang dibaca pemeriksa update berbentuk:
+
+```json
+{
+  "version": "0.3.4",
+  "notes": "Keterangan ringkas panel update.",
+  "pub_date": "2026-12-22T00:00:00Z",
+  "history": [
+    { "version": "0.3.3", "notes": "Catatan ringkas versi sebelumnya." }
+  ],
+  "platforms": {
+    "windows-x86_64": {
+      "url": "https://github.com/AarsyDesign/kalam/releases/download/v0.3.4/Kalam_0.3.4_x64-setup.exe",
+      "size_bytes": 40123456
+    }
+  }
+}
+```
+
+`pub_date`, `history`, dan `size_bytes` opsional (manifest lama
+tanpa kolom itu tetap sah). Modal update detail menampilkan
+versi sekarang ke terbaru, catatan, tanggal, ukuran unduhan
+bila tercantum (bila tidak, dikatakan tidak tercantum),
+riwayat versi sebelumnya, dan riwayat versi yang pernah
+ditunda operator (tersimpan lokal). Tidak ada yang diunduh
+atau dipasang diam-diam.
+
 ## Repo publik dan installer
 
 Repo Kalam sudah publik sejak 15 Desember 2026, jadi manifest

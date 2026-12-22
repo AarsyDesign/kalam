@@ -1,6 +1,6 @@
 [package]
 name = "kalam"
-version = "0.3.3"
+version = "0.3.4"
 edition = "2021"
 license = "MIT"
 description = "Kalam — aplikasi operator kajian (Tauri 2 + Rust)"

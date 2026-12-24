@@ -1541,6 +1541,7 @@
           <button class="btn" id="btn-tr-export">Ekspor Dokumen Teks</button>
           <span class="wave-hint" id="tr-note-file"></span>
         </div>
+        <p class="wave-hint" id="tr-arabic-warning">⚠ Potongan Arab dalam kajian mungkin tertulis Latin atau keliru. Periksa ayat, hadis, dan istilah Arab pada catatan sebelum dibagikan.</p>
         <p class="editor-status" id="tr-status">Pilih rekaman, lalu tekan Buat Catatan. Bab catatan mengikuti penanda sesi.</p>
       </div>
     </section>
@@ -4941,7 +4942,7 @@
   /* ---------- transkrip catatan kajian ----------
      Model + mesin hanya diunduh atas persetujuan operator;
      proses berjalan di latar dan bisa dibatalkan. */
-  var trBusy = false, trReady = false;
+  var trBusy = false, trReady = false, trStartedAt = 0, trLastPercent = 0;
   function trEl(id){ return document.getElementById(id); }
   function transcriptRefreshSelect(){
     var sel = trEl("tr-select"); if(!sel) return;
@@ -5026,6 +5027,7 @@
     if(!invoke){ toast("Buka lewat aplikasi Kalam untuk membuat catatan."); return; }
     if(!trReady){ confirmTranscriptDownload(); return; }
     if(!sel || !sel.value){ toast("Belum ada rekaman untuk ditranskrip."); return; }
+    trStartedAt = Date.now(); trLastPercent = 0;
     trSetBusy(true);
     trStatusText("Membuat catatan di latar… Rekaman dan siaran tidak terganggu.");
     invoke("transcript_run", { fileName: sel.value }).then(function(done){
@@ -5092,9 +5094,19 @@
         var p = ev.payload || {};
         var bar = trEl("tr-bar"), prog = trEl("tr-progress");
         if(bar && p.percent != null) bar.style.width = p.percent + "%";
+        var eta = "";
+        if(p.percent != null && p.percent > trLastPercent && trStartedAt){
+          trLastPercent = p.percent;
+          var elapsed = Math.max(1, Math.round((Date.now() - trStartedAt) / 1000));
+          eta = " · berjalan " + elapsed + " dtk";
+          if(p.percent >= 5 && p.percent < 100){
+            var remain = Math.max(1, Math.round(elapsed * (100 - p.percent) / p.percent));
+            eta += " · perkiraan sisa " + remain + " dtk";
+          }
+        }
         if(prog) prog.textContent = p.stage === "convert"
           ? "Membaca rekaman…"
-          : "Mentranskrip bahasa Indonesia" + (p.percent != null ? " · " + p.percent + "%" : "…");
+          : "Mentranskrip bahasa Indonesia" + (p.percent != null ? " · " + p.percent + "%" : "…") + eta;
       }).catch(function(){});
     }
     refreshTranscriptStatus();
@@ -5538,6 +5550,7 @@
 "Memeriksa model transkripsi…":"جارٍ فحص نموذج التفريغ…",
 "Pasang Model":"تثبيت النموذج",
 "Hapus Model":"حذف النموذج",
+"⚠ Potongan Arab dalam kajian mungkin tertulis Latin atau keliru. Periksa ayat, hadis, dan istilah Arab pada catatan sebelum dibagikan.":"⚠ قد تُكتب المقاطع العربية في الدرس بالحروف اللاتينية أو خطأً. راجع الآيات والأحاديث والمصطلحات العربية في الملاحظات قبل مشاركتها.",
 "Model bahasa Indonesia hanya dipasang bila kamu ingin memakai transkrip. Tanpa model, aplikasi tetap ringan.":"لا يُثبَّت نموذج اللغة الإندونيسية إلا إذا أردت استخدام التفريغ. دون النموذج يبقى التطبيق خفيفًا.",
 "Simpan Catatan":"حفظ الملاحظات",
 "Ekspor Dokumen Teks":"تصدير مستند نصي",

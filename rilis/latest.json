@@ -1,0 +1,19 @@
+{
+  "version": "0.3.5",
+  "notes": "Kalam v0.3.5 (phase 3 optimasi): poles transkrip dan rilis. Transkrip kini menampilkan perkiraan sisa waktu dan peringatan memeriksa potongan Arab sebelum catatan dibagikan. Aset rilis dilengkapi checksum SHA-256.",
+  "history": [
+    {
+      "version": "0.3.4",
+      "notes": "Kemudahan operator: checklist kesiapan satu layar, uji koneksi tujuan tanpa live, modal update lebih detail, panduan operator satu halaman, sambung ulang terkonfigurasi, perkiraan loudness, pemulihan draft, dan ekspor/impor profil tanpa kredensial."
+    },
+    {
+      "version": "0.3.3",
+      "notes": "Keandalan sesi live: laptop tidak tidur di tengah kajian, konfirmasi tutup saat sesi berjalan, penanda bab tersimpan selama rekaman, peringatan disk, mikrofon, dan clipping menetap di layar."
+    }
+  ],
+  "platforms": {
+    "windows-x86_64": {
+      "url": "https://github.com/AarsyDesign/kalam/releases/download/v0.3.5/Kalam_0.3.5_x64-setup.exe"
+    }
+  }
+}
